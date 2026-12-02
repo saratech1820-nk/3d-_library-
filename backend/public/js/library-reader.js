@@ -662,3 +662,4 @@
     getState() { return activeBook ? { bookId: activeBook.id, currentPage, totalPages } : null; },
   };
 })();
+

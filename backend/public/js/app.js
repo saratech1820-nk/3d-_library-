@@ -158,8 +158,24 @@ function closeModal() {
 }
 
 // VIEW ROUTER
+async function redirectToEnterprisePortal() {
+  try {
+    const res = await fetch(`${API}/auth/me`, { credentials: 'same-origin' });
+    if (res.ok) {
+      const json = await res.json();
+      const dest = json?.data?.user?.portalRoute || '/login';
+      window.location.href = dest;
+      return;
+    }
+  } catch {}
+  window.location.href = '/login';
+}
+
 async function loadView(view, queryParam = '', { updateHistory = true } = {}) {
   const requestedView = view;
+  if (requestedView !== 'intro' && requestedView !== 'home' && requestedView !== 'collection' && requestedView !== 'inventory') {
+    return redirectToEnterprisePortal();
+  }
   const introChanged = window.libraryIntro.setActive(view === 'intro');
   if (view === 'intro') view = 'dashboard';
   const previousView = currentView;
@@ -241,32 +257,38 @@ async function loadView(view, queryParam = '', { updateHistory = true } = {}) {
   }
 }
 
-// 1. DASHBOARD VIEW
+// 1. DASHBOARD PORTAL GATE (underneath intro scroll)
 async function renderDashboard(container) {
-  // Fetch metrics from C++ backend
-  const res = await fetch(`${API}/stats`).catch(() => null);
-  const data = res && res.ok ? await res.json() : {
-    totalTitles: 6,
-    totalCopies: 14,
-    totalMembers: 5,
-    activeLoans: 2,
-    overdueLoans: 1,
-    activeReservations: 2,
-    pendingApprovals: 1
-  };
+  let user = null;
+  try {
+    const res = await fetch(`${API}/auth/me`, { credentials: 'same-origin' });
+    if (res.ok) user = (await res.json())?.data?.user || null;
+  } catch {}
 
-  const badge = document.getElementById('pendingApprovalBadge');
-  if (badge) badge.textContent = data.pendingApprovals;
-  const resBadge = document.getElementById('activeReservationBadge');
-  if (resBadge) resBadge.textContent = data.activeReservations;
-
-  if (currentRole === 'ADMIN') {
-    renderAdminDashboard(container, data);
-  } else if (currentRole === 'LIBRARIAN') {
-    renderLibrarianDashboard(container, data);
-  } else {
-    renderMemberDashboard(container, data);
+  if (user) {
+    container.innerHTML = `
+      <div class="card" style="max-width:720px;margin:32px auto;padding:28px;">
+        <h1 class="page-title" style="margin-bottom:6px;">Signed in as ${user.fullName}</h1>
+        <p class="page-subtitle" style="margin-bottom:18px;">Verified role: <strong>${user.role}</strong> · Ready to open your dedicated portal.</p>
+        <div style="display:flex;gap:12px;flex-wrap:wrap;">
+          <a class="btn btn-primary" href="${user.portalRoute}">Open ${user.role} Dashboard</a>
+          <a class="btn btn-secondary" href="#home" onclick="loadView('home');return false;">Browse Public Collection</a>
+        </div>
+      </div>
+    `;
+    return;
   }
+
+  container.innerHTML = `
+    <div class="card" style="max-width:720px;margin:32px auto;padding:28px;">
+      <h1 class="page-title" style="margin-bottom:8px;">LibraryPro Enterprise Portal</h1>
+      <p class="page-subtitle" style="margin-bottom:18px;">Role-based portals for Administrators, Librarians, and Students require verified sign-in.</p>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;">
+        <a class="btn btn-primary" href="/login">Sign in to Portal (/login)</a>
+        <a class="btn btn-secondary" href="#home" onclick="loadView('home');return false;">Explore Public Digital Library</a>
+      </div>
+    </div>
+  `;
 }
 
 function renderAdminDashboard(container, data) {
