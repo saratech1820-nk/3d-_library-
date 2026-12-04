@@ -14,9 +14,6 @@
   const phaseLabel = get('libraryIntroPhase');
   const caption = get('libraryIntroCaption');
   const actions = get('libraryIntroButtons');
-  const openButton = get('libraryIntroOpen');
-  const pageButton = get('libraryIntroPage');
-  const readButton = get('libraryIntroRead');
   const detailsButton = get('libraryIntroDetails');
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const palettes = [
@@ -59,6 +56,8 @@
   let drag;
   let yawOffset = 0;
   let pitchOffset = 0;
+  let hoveredSlot = -1;
+  let isOpeningBook = false;
   let hitTargets = [];
 
   const paletteFor = (index) => {
@@ -203,8 +202,9 @@
       selected = index;
       lastShelf = onShelf;
       const book = books[index];
-      phaseLabel.textContent = onShelf ? '[ LIBRARY SHELF ]' : '[ FEATURED COLLECTION ]';
+      phaseLabel.textContent = onShelf ? '[ LIBRARY SHELF · CLICK ANY BOOK TO OPEN ]' : '[ FEATURED COLLECTION · CLICK BOOK TO READ ]';
       caption.textContent = book.authorNames || '';
+      stage.setAttribute('aria-label', `Open ${book.title} by ${book.authorNames || 'IIST'}`);
       for (const [position, title] of Array.from(headlines.children).entries()) {
         title.setAttribute('aria-pressed', String(position === index));
       }
@@ -250,7 +250,12 @@
       const a = featurePose(position, current);
       const b = assembling ? shelfPose(position, shelfPosition, worldWidth) : null;
       const pose = blendPose(a, b, assembling);
-      if (!pose || position !== slot) return pose;
+      if (!pose) return pose;
+      if (hoveredSlot === position && !openAmount) {
+        pose.z += .14;
+        pose.scale *= 1.03;
+      }
+      if (position !== slot) return pose;
       pose.yaw = mix(pose.yaw + yawOffset, 0, openAmount);
       pose.pitch = mix(pose.pitch + pitchOffset, -.045, openAmount);
       pose.roll *= 1 - openAmount;
@@ -269,7 +274,13 @@
       panel.style.opacity = String(alpha);
       panel.style.setProperty('--intro-image-y', (shelfPanel ? 0 : distance * height * .52) + 'px');
     }
-    hitTargets = poses.map((pose) => pose ? { x: pose.x / worldWidth, y: pose.y / worldHeight } : null);
+    const pxScale = height / worldHeight;
+    hitTargets = poses.map((pose) => pose ? {
+      x: pose.x / worldWidth,
+      y: pose.y / worldHeight,
+      w: Math.max(46, 1.96 * pose.scale * pxScale * (Math.abs(pose.yaw) > 0.7 ? 0.34 : 1)),
+      h: Math.max(120, 3.06 * pose.scale * pxScale),
+    } : null);
     updateTitles(index, onShelf);
     actions.hidden = !ready;
     if (renderer) renderer.draw(poses, width, height);
@@ -296,13 +307,66 @@
     const title = event.target.closest('[data-intro-index]');
     if (title) selectTitle(Number(title.dataset.introIndex));
   });
+  function findHitSlot(clientX, clientY) {
+    const area = stage.getBoundingClientRect();
+    if (!area.width || !area.height) return { slot: -1, distance: Infinity, rect: null };
+    const x = (clientX - area.left) / area.width - .5;
+    const y = .5 - (clientY - area.top) / area.height;
+    if (Math.abs(y) > .42) return { slot: -1, distance: Infinity, rect: null };
+    let closest = -1;
+    let distance = Infinity;
+    hitTargets.forEach((hit, index) => {
+      if (!hit) return;
+      const gap = Math.abs(x - hit.x);
+      if (gap < distance) { distance = gap; closest = index; }
+    });
+    const maxGap = lastShelf ? .11 : .24;
+    if (closest < 0 || distance > maxGap) return { slot: -1, distance, rect: null };
+    const hit = hitTargets[closest];
+    const cx = area.left + (hit.x + .5) * area.width;
+    const cy = area.top + (.5 - hit.y) * area.height;
+    return {
+      slot: closest,
+      distance,
+      rect: { left: cx - hit.w / 2, top: cy - hit.h / 2, width: hit.w, height: hit.h },
+    };
+  }
+
+  function launchIntroBook(bookIndex, sourceRect) {
+    if (!ready || isOpeningBook || !books.length) return;
+    const targetBook = books[bookIndex % books.length];
+    if (!targetBook || !window.libraryReader) return;
+    isOpeningBook = true;
+    selected = bookIndex % books.length;
+    window.libraryReader.open(targetBook, {
+      sourceEl: stage,
+      sourceRect,
+      onCloseComplete() {
+        isOpeningBook = false;
+        schedule();
+      },
+    });
+  }
+
+  stage.setAttribute('tabindex', '0');
+  stage.setAttribute('role', 'button');
+  stage.setAttribute('aria-label', 'Click or press Enter to open featured book');
+
   stage.addEventListener('pointerdown', (event) => {
-    if (!event.isPrimary || event.button !== 0 || openTarget) return;
+    if (!event.isPrimary || event.button !== 0 || openTarget || isOpeningBook) return;
     drag = { x: event.clientX, y: event.clientY, yaw: yawOffset, pitch: pitchOffset };
     stage.setPointerCapture(event.pointerId);
   });
   stage.addEventListener('pointermove', (event) => {
-    if (!drag) return;
+    if (!drag) {
+      const hit = findHitSlot(event.clientX, event.clientY);
+      if (hoveredSlot !== hit.slot) {
+        hoveredSlot = hit.slot;
+        stage.style.cursor = hit.slot >= 0 ? 'pointer' : 'grab';
+        schedule();
+      }
+      return;
+    }
     const x = event.clientX - drag.x;
     const y = event.clientY - drag.y;
     if (Math.abs(x) + Math.abs(y) < 5 && stage.dataset.dragging !== 'true') return;
@@ -311,24 +375,32 @@
     pitchOffset = Math.max(-.77, Math.min(.77, drag.pitch + y * .010));
     schedule();
   });
-  stage.addEventListener('pointerup', (event) => {
-    if (!drag || stage.dataset.dragging === 'true' || openTarget) return;
-    const area = stage.getBoundingClientRect();
-    const x = (event.clientX - area.left) / area.width - .5;
-    const y = .5 - (event.clientY - area.top) / area.height;
-    if (Math.abs(y) > .38) return;
-    let closest = -1;
-    let distance = Infinity;
-    hitTargets.forEach((hit, index) => {
-      if (!hit) return;
-      const gap = Math.abs(x - hit.x);
-      if (gap < distance) { distance = gap; closest = index; }
-    });
-    if (closest >= 0 && closest % books.length === selected && distance < .17) {
-      openingScroll = current;
-      setOpen(1);
+  stage.addEventListener('pointerleave', () => {
+    if (hoveredSlot !== -1) {
+      hoveredSlot = -1;
       schedule();
-    } else if (lastShelf && closest >= 0 && distance < .075) selectTitle(closest % books.length);
+    }
+  });
+  stage.addEventListener('pointerup', (event) => {
+    if (!drag || stage.dataset.dragging === 'true' || openTarget || isOpeningBook) return;
+    const hit = findHitSlot(event.clientX, event.clientY);
+    if (hit.slot >= 0) {
+      launchIntroBook(hit.slot % books.length, hit.rect);
+    } else if (!lastShelf && books[selected]) {
+      launchIntroBook(selected, null);
+    }
+  });
+  stage.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (ready && books[selected]) launchIntroBook(selected, null);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      selectTitle((selected + 1) % books.length);
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      selectTitle((selected - 1 + books.length) % books.length);
+    }
   });
   stage.addEventListener('lostpointercapture', () => {
     drag = null;
@@ -337,25 +409,6 @@
   });
   function setOpen(next) {
     openTarget = next;
-    openButton.setAttribute('aria-pressed', String(!!next));
-    openButton.textContent = next ? 'Close book [−]' : 'Open book [+]';
-    pageButton.hidden = !next;
-  }
-  openButton.addEventListener('click', () => {
-    openingScroll = current;
-    setOpen(openTarget ? 0 : 1);
-    schedule();
-  });
-  pageButton.addEventListener('click', () => {
-    pageStarted = performance.now();
-    schedule();
-  });
-  if (readButton) {
-    readButton.addEventListener('click', () => {
-      if (ready && books[selected] && window.libraryReader) {
-        window.libraryReader.open(books[selected]);
-      }
-    });
   }
   detailsButton.addEventListener('click', () => {
     if (ready && books[selected]) window.libraryHome.openIntroDetails(books[selected]);

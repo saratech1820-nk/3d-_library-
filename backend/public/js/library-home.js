@@ -4,7 +4,6 @@
   const byId = (id) => document.getElementById(id);
   const home = byId('libraryHome');
   const featuredStage = byId('libraryFeaturedBook');
-  const featuredOpen = byId('libraryFeaturedOpen');
   const featuredDetails = byId('libraryFeaturedDetails');
   const featureTabs = byId('libraryFeatureTabs');
   const heroBar = byId('libraryHeroBar');
@@ -49,6 +48,7 @@
   let request = null;
   let catalogState = books.length ? 'ready' : 'loading';
   let backendSynced = false;
+  let isOpeningBook = false;
 
   function getPalette(book) {
     if (book && book.palette) return book.palette;
@@ -147,7 +147,7 @@
       '<div class="lp-book-fore-edge" aria-hidden="true"></div><div class="lp-book-top" aria-hidden="true"></div><div class="lp-book-bottom" aria-hidden="true"></div></div></div>';
   }
 
-  function addRotation(stage) {
+  function addRotation(stage, onActivate) {
     const book = stage.querySelector('.lp-physical-book');
     let spin = -24;
     let tilt = 8;
@@ -158,17 +158,36 @@
       book.style.setProperty('--lp-tilt', tilt + 'deg');
     };
 
+    if (onActivate) {
+      stage.setAttribute('aria-label', 'Featured 3D book. Click or press Enter to open and read, or drag and use arrow keys to rotate.');
+    }
+
     stage.addEventListener('pointerdown', (event) => {
       if (!event.isPrimary || event.button !== 0 || stage.dataset.open === 'true') return;
-      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, spin, tilt };
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, spin, tilt, moved: false };
       stage.setPointerCapture(event.pointerId);
-      stage.dataset.dragging = 'true';
     });
     stage.addEventListener('pointermove', (event) => {
       if (!drag || event.pointerId !== drag.id) return;
-      spin = drag.spin + (event.clientX - drag.x) * .72;
-      tilt = clampTilt(drag.tilt - (event.clientY - drag.y) * .28);
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      if (!drag.moved && Math.abs(dx) + Math.abs(dy) >= 6) {
+        drag.moved = true;
+        stage.dataset.dragging = 'true';
+      }
+      if (!drag.moved) return;
+      spin = drag.spin + dx * .72;
+      tilt = clampTilt(drag.tilt - dy * .28);
       paint();
+    });
+    stage.addEventListener('pointerup', (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      const wasClick = !drag.moved && stage.dataset.open !== 'true';
+      drag = null;
+      stage.dataset.dragging = 'false';
+      if (wasClick && typeof onActivate === 'function') {
+        onActivate(stage.querySelector('.lp-front-cover') || stage);
+      }
     });
     stage.addEventListener('lostpointercapture', () => {
       drag = null;
@@ -176,6 +195,11 @@
     });
     stage.addEventListener('keydown', (event) => {
       if (stage.dataset.open === 'true') return;
+      if ((event.key === 'Enter' || event.key === ' ') && typeof onActivate === 'function') {
+        event.preventDefault();
+        onActivate(stage.querySelector('.lp-front-cover') || stage);
+        return;
+      }
       switch (event.key) {
         case 'ArrowLeft': spin -= 28; break;
         case 'ArrowRight': spin += 28; break;
@@ -193,7 +217,6 @@
     const hasFeatures = featured.length > 0;
     heroBar.hidden = !hasFeatures;
     featuredDetails.hidden = !hasFeatures;
-    if (featuredOpen) featuredOpen.hidden = !hasFeatures;
     byId('libraryRotateHint').hidden = !hasFeatures;
     if (!hasFeatures) {
       featuredStage.replaceChildren();
@@ -202,7 +225,7 @@
     featureIndex = (index + featured.length) % featured.length;
     const book = featured[featureIndex];
     featuredStage.innerHTML = bookPreview(book);
-    addRotation(featuredStage.firstElementChild);
+    addRotation(featuredStage.firstElementChild, (coverEl) => openBookReader(featured[featureIndex], coverEl));
     featuredCaption.textContent = [book.title, book.authorNames].filter(Boolean).join(' · ');
     byId('libraryFeatureIndex').textContent = String(featureIndex + 1).padStart(2, '0') + ' / ' + String(featured.length).padStart(2, '0');
     Array.from(featureTabs.children).forEach((item, position) => item.setAttribute('aria-pressed', String(position === featureIndex)));
@@ -227,7 +250,7 @@
   function shelfCardMarkup(book) {
     const isSelected = book.id === selectedBookId;
     return `<li style="${bookColors(book)}" data-book-card="${html(book.id)}" data-selected="${isSelected}">
-      <button class="lp-shelf-item" type="button" data-open-reader="${html(book.id)}" aria-label="Open and read ${html(book.title)}">
+      <button class="lp-shelf-item" type="button" data-open-reader="${html(book.id)}" aria-label="Open and read ${html(book.title)} by ${html(book.authorNames || '')}">
         <span class="lp-shelf-art">${jacket(book)}</span>
         <span class="lp-shelf-meta">
           <span>
@@ -238,8 +261,7 @@
         </span>
       </button>
       <div class="lp-shelf-card-actions">
-        <button class="lp-card-action lp-card-read" type="button" data-open-reader="${html(book.id)}">Open book</button>
-        <button class="lp-card-action lp-card-details" type="button" data-view-details="${html(book.id)}">View details</button>
+        <button class="lp-card-action lp-card-details" type="button" data-view-details="${html(book.id)}" aria-label="View details for ${html(book.title)}">View details</button>
       </div>
     </li>`;
   }
@@ -248,8 +270,8 @@
     if (!results.length) return '';
     if (view === 'list') {
       return '<div class="lp-ledger-scroll" role="region" tabindex="0" aria-label="Catalog results table"><table class="lp-ledger">' +
-        '<thead><tr><th scope="col">Title</th><th scope="col">Category</th><th scope="col">Shelf position</th><th scope="col">Progress</th><th scope="col">Actions</th></tr></thead><tbody>' +
-        results.map((book) => `<tr>
+        '<thead><tr><th scope="col">Title (click to read)</th><th scope="col">Category</th><th scope="col">Shelf position</th><th scope="col">Progress</th><th scope="col">Info</th></tr></thead><tbody>' +
+        results.map((book) => `<tr data-book-card="${html(book.id)}">
           <td>
             <button class="lp-text-button" type="button" data-open-reader="${html(book.id)}"><strong>${html(book.title)}</strong></button>
             <span class="lp-ledger-note">${html([book.authorNames, book.edition, book.isbn && ('ISBN ' + book.isbn)].filter(Boolean).join(' · '))}</span>
@@ -258,7 +280,6 @@
           <td>${html(book.primaryShelfPosition || book.primaryShelf || 'Unassigned')}</td>
           <td>${progressPill(book)}<br>${availabilityBadge(book)}</td>
           <td class="lp-ledger-actions">
-            <button class="lp-card-action lp-card-read" type="button" data-open-reader="${html(book.id)}">Open book</button>
             <button class="lp-card-action lp-card-details" type="button" data-view-details="${html(book.id)}">Details</button>
           </td>
         </tr>`).join('') +
@@ -387,15 +408,35 @@
     return request;
   }
 
-  function openBookReader(book, sourceEl, startPage) {
-    if (!book) return;
+  function openBookReader(book, sourceEl, startPage, extra = {}) {
+    if (!book || isOpeningBook) return;
+    isOpeningBook = true;
     selectedBookId = book.id;
     shelf.querySelectorAll('[data-book-card]').forEach((el) => {
       el.dataset.selected = String(el.dataset.bookCard === selectedBookId);
     });
+    const shelfList = shelf.querySelector('.lp-books');
+    if (shelfList) shelfList.dataset.transitioning = 'true';
     if (bookDialog.open) bookDialog.close();
     if (window.libraryReader) {
-      window.libraryReader.open(book, { sourceEl, startPage });
+      window.libraryReader.open(book, {
+        sourceEl,
+        startPage,
+        sourceRect: extra.sourceRect || null,
+        onOpenComplete() {
+          isOpeningBook = false;
+          if (shelfList) delete shelfList.dataset.transitioning;
+        },
+        onCloseComplete() {
+          isOpeningBook = false;
+          if (shelfList) delete shelfList.dataset.transitioning;
+          renderShelf();
+          if (typeof extra.onCloseComplete === 'function') extra.onCloseComplete();
+        },
+      });
+    } else {
+      isOpeningBook = false;
+      if (shelfList) delete shelfList.dataset.transitioning;
     }
   }
 
@@ -468,12 +509,6 @@
   previousBook.addEventListener('click', () => showFeatured(featureIndex - 1));
   nextBook.addEventListener('click', () => showFeatured(featureIndex + 1));
   featuredDetails.addEventListener('click', () => openBook(featured[featureIndex]));
-  if (featuredOpen) {
-    featuredOpen.addEventListener('click', () => {
-      const stageEl = featuredStage.querySelector('.lp-cover');
-      openBookReader(featured[featureIndex], stageEl);
-    });
-  }
   featureTabs.addEventListener('click', (event) => {
     const button = event.target.closest('[data-feature-index]');
     if (button) showFeatured(Number(button.dataset.featureIndex));
@@ -513,16 +548,18 @@
   shelf.addEventListener('click', (event) => {
     const detailsBtn = event.target.closest('[data-view-details]');
     if (detailsBtn) {
+      event.stopPropagation();
       const target = books.find((item) => item.id === detailsBtn.dataset.viewDetails);
       if (target) openBook(target);
       return;
     }
 
     const readerBtn = event.target.closest('[data-open-reader]');
-    if (readerBtn) {
-      const target = books.find((item) => item.id === readerBtn.dataset.openReader);
-      const card = readerBtn.closest('[data-book-card]');
-      const coverEl = card?.querySelector('.lp-cover') || readerBtn;
+    const cardEl = event.target.closest('[data-book-card]');
+    if (readerBtn || cardEl) {
+      const bookId = readerBtn?.dataset.openReader || cardEl?.dataset.bookCard;
+      const target = books.find((item) => item.id === bookId);
+      const coverEl = cardEl?.querySelector('.lp-cover') || readerBtn || cardEl;
       if (target) openBookReader(target, coverEl);
       return;
     }

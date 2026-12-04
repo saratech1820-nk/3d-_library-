@@ -81,11 +81,12 @@ body.lp-intro-run { overflow-x: clip; }
   min-height: 0;
   overflow: clip;
   margin-inline: clamp(9px, 1.15vw, 19px);
-  cursor: grab;
+  cursor: pointer;
   touch-action: pan-y;
   user-select: none;
 }
 .lp-intro-stage[data-dragging="true"] { cursor: grabbing; }
+.lp-intro-stage:focus-visible { outline: 2px solid #1f4732; outline-offset: 3px; border-radius: clamp(6px, 1vw, 14px); }
 .lp-intro-window { position: absolute; inset: 4px 0 6px; overflow: hidden; border-radius: clamp(6px, 1vw, 14px); background: #69756c; pointer-events: none; }
 .lp-intro-panel {
   position: absolute;

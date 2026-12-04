@@ -7,12 +7,15 @@
 
   let theater = null;
   let activeBook = null;
+  let activeOptions = {};
   let currentPage = 1;
   let totalPages = 240;
   let layoutMode = 'spread'; // 'spread' | 'single'
   let drawerMode = ''; // '' | 'toc' | 'bookmarks'
   let isFlipping = false;
+  let isClosing = false;
   let triggerElement = null;
+  let savedOriginRect = null;
   let onProgressChange = null;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -27,14 +30,14 @@
     theater.className = 'lp-reader-theater';
     theater.setAttribute('role', 'dialog');
     theater.setAttribute('aria-modal', 'true');
-    theater.setAttribute('aria-label', 'Book Reader');
+    theater.setAttribute('aria-label', 'Interactive Book Reader');
     theater.hidden = true;
     document.body.appendChild(theater);
     theater.addEventListener('click', handleTheaterClick);
     theater.addEventListener('change', handleTheaterChange);
     document.addEventListener('keydown', handleKeydown);
     window.addEventListener('resize', () => {
-      if (activeBook && !theater.hidden) renderBookSpread();
+      if (activeBook && !theater.hidden && !isClosing) renderBookSpread();
     });
     return theater;
   }
@@ -60,11 +63,27 @@
       return { left: null, right: page };
     }
     if (page <= 1) {
-      return { left: 0, right: 1 }; // 0 = frontispiece / ex libris verso
+      return { left: 0, right: 1 };
     }
     const leftNum = page % 2 === 0 ? page : page - 1;
     const rightNum = leftNum + 1 <= totalPages ? leftNum + 1 : null;
     return { left: leftNum, right: rightNum };
+  }
+
+  function canTurnBackward() {
+    if (!activeBook) return false;
+    const layout = effectiveLayout();
+    if (layout === 'single') return currentPage > 1;
+    const spread = spreadPagesFor(currentPage, 'spread');
+    return spread.left !== null && spread.left >= 2;
+  }
+
+  function canTurnForward() {
+    if (!activeBook) return false;
+    const layout = effectiveLayout();
+    if (layout === 'single') return currentPage < totalPages;
+    const spread = spreadPagesFor(currentPage, 'spread');
+    return spread.right !== null && spread.right < totalPages;
   }
 
   function buildVersoHtml(book) {
@@ -74,7 +93,8 @@
         <h3>${esc(book.title)}</h3>
         <p>${esc(book.authorNames || '')}</p>
         <p style="margin-top:12px;">${esc(book.publisher || 'Academic Press')} · ${esc(book.publicationYear || '')} · ISBN ${esc(book.isbn || 'N/A')}</p>
-        <p style="margin-top:12px;font-size:.78rem;">Original Educational Supplementary Edition · ${totalPages} Sequential Pages</p>
+        <p style="margin-top:12px;font-size:.78rem;">Original Educational Edition · ${totalPages} Sequential Pages</p>
+        <p style="margin-top:14px;font-size:.74rem;color:#876537;">Click the right page to turn forward →</p>
       </div>
     </div>`;
   }
@@ -93,7 +113,7 @@
       return {
         headLeft: book.title,
         headRight: 'End of Volume',
-        html: `<div class="lp-verso-plate"><div><p class="lp-pg-eyebrow">Colophon</p><h3>End of ${esc(book.title)}</h3><p>All ${totalPages} pages complete. Review your bookmarks or return to the shelf.</p></div></div>`,
+        html: `<div class="lp-verso-plate"><div><p class="lp-pg-eyebrow">Colophon</p><h3>End of ${esc(book.title)}</h3><p>All ${totalPages} sequential pages complete. Click the left page to revisit prior chapters, or press Escape to return to the shelf.</p></div></div>`,
         footLeft: 'IIST Central Library',
         footRight: 'Endpaper',
       };
@@ -101,11 +121,20 @@
     const pageData = window.libraryContentEngine.getPage(book, pageNum);
     return {
       headLeft: pageData.chapterTitle,
-      headRight: pageData.sourceNotice.includes('Imported') ? 'Imported Edition' : 'Supplementary Edition',
+      headRight: pageData.sourceNotice.includes('Imported') ? 'Imported Edition' : book.categoryCode || 'Academic Edition',
       html: window.libraryContentEngine.renderPageHtml(pageData),
       footLeft: pageData.footnote,
       footRight: 'Page ' + pageData.pageNumber,
     };
+  }
+
+  function buildFlipFaceMarkup(book, pageNum) {
+    const data = buildPageInner(book, pageNum);
+    return `
+      <header class="lp-page-head"><span>${esc(data.headLeft)}</span><span>${esc(data.headRight)}</span></header>
+      <div class="lp-page-scroll">${data.html}</div>
+      <footer class="lp-page-foot"><span>${esc(data.footLeft)}</span><span class="lp-page-num-pill">${esc(data.footRight)}</span></footer>
+    `;
   }
 
   function renderPageSlot(el, book, pageNum, isActive) {
@@ -125,6 +154,26 @@
     scroll.scrollTop = 0;
     el.querySelector('[data-foot-left]').textContent = data.footLeft;
     el.querySelector('[data-foot-right]').textContent = data.footRight;
+  }
+
+  function updatePageAffordances() {
+    if (!theater || !activeBook) return;
+    const openBookEl = theater.querySelector('.lp-open-book');
+    if (!openBookEl) return;
+    const leftEl = openBookEl.querySelector('.lp-page-left');
+    const rightEl = openBookEl.querySelector('.lp-page-right');
+    const backOk = canTurnBackward();
+    const fwdOk = canTurnForward();
+    if (leftEl) {
+      leftEl.dataset.canPrev = String(backOk);
+      leftEl.title = backOk ? 'Click left page to turn backward' : 'First spread of book';
+      leftEl.setAttribute('aria-disabled', String(!backOk));
+    }
+    if (rightEl) {
+      rightEl.dataset.canNext = String(fwdOk);
+      rightEl.title = fwdOk ? 'Click right page to turn forward' : 'Final page reached';
+      rightEl.setAttribute('aria-disabled', String(!fwdOk));
+    }
   }
 
   function updateReaderChrome() {
@@ -151,12 +200,13 @@
     if (progFill) progFill.style.width = progress.percent + '%';
 
     const progText = theater.querySelector('[data-progress-text]');
-    if (progText) progText.textContent = `${progress.percent}% read (${progress.bookmarks.length} bookmarks)`;
+    if (progText) progText.textContent = `${progress.percent}% read`;
 
     const bmBtn = theater.querySelector('[data-toggle-bookmark]');
     if (bmBtn) {
       bmBtn.setAttribute('aria-pressed', String(isBookmarked));
-      bmBtn.textContent = isBookmarked ? '★ Bookmarked' : '☆ Bookmark';
+      bmBtn.textContent = isBookmarked ? '★' : '☆';
+      bmBtn.title = isBookmarked ? 'Remove bookmark on this page' : 'Bookmark this page';
     }
 
     const bmListBtn = theater.querySelector('[data-toggle-drawer="bookmarks"]');
@@ -168,27 +218,7 @@
     const tocBtn = theater.querySelector('[data-toggle-drawer="toc"]');
     if (tocBtn) tocBtn.setAttribute('aria-pressed', String(drawerMode === 'toc'));
 
-    const completeBtn = theater.querySelector('[data-toggle-complete]');
-    if (completeBtn) {
-      completeBtn.setAttribute('aria-pressed', String(progress.completed));
-      completeBtn.textContent = progress.completed ? '✓ Completed' : 'Mark Completed';
-    }
-
-    const layoutBtn = theater.querySelector('[data-reader-layout]');
-    if (layoutBtn) {
-      const eff = effectiveLayout();
-      layoutBtn.textContent = eff === 'spread' ? '1-Page View' : '2-Page Spread';
-    }
-
-    const prevBtn = theater.querySelector('[data-nav="prev"]');
-    const firstBtn = theater.querySelector('[data-nav="first"]');
-    const nextBtn = theater.querySelector('[data-nav="next"]');
-    const lastBtn = theater.querySelector('[data-nav="last"]');
-    if (prevBtn) prevBtn.disabled = currentPage <= 1;
-    if (firstBtn) firstBtn.disabled = currentPage <= 1;
-    if (nextBtn) nextBtn.disabled = currentPage >= totalPages;
-    if (lastBtn) lastBtn.disabled = currentPage >= totalPages;
-
+    updatePageAffordances();
     renderDrawer();
     if (typeof onProgressChange === 'function') onProgressChange(activeBook.id);
   }
@@ -233,7 +263,7 @@
       titleEl.textContent = 'Saved Bookmarks';
       const progress = window.libraryStorage.getBookProgress(activeBook.id, totalPages);
       if (!progress.bookmarks.length) {
-        bodyEl.innerHTML = `<p style="font-size:.9rem;color:#536057;">No bookmarks saved for this book yet. Click <strong>Bookmark</strong> while reading any page to save it here.</p>`;
+        bodyEl.innerHTML = `<p style="font-size:.9rem;color:#536057;">No bookmarks saved for this book yet. Click the star icon while reading any page to save it here.</p>`;
       } else {
         bodyEl.innerHTML = progress.bookmarks.map((bm) => `
           <div class="lp-bm-row">
@@ -249,7 +279,7 @@
   }
 
   async function goToPage(targetPage, { animate = true, direction = 0 } = {}) {
-    if (!activeBook || isFlipping) return;
+    if (!activeBook || isFlipping || isClosing) return;
     const next = Math.min(totalPages, Math.max(1, Math.round(Number(targetPage) || 1)));
     if (next === currentPage && theater.querySelector('.lp-reader-shell')?.dataset.ready === 'true') {
       updateReaderChrome();
@@ -265,31 +295,46 @@
 
     const dir = direction || (next > currentPage ? 1 : -1);
     const flipLeaf = theater.querySelector('.lp-flip-leaf');
+    const openBookEl = theater.querySelector('.lp-open-book');
 
-    if (animate && spreadChanged && flipLeaf && !reducedMotion.matches) {
+    if (animate && spreadChanged && flipLeaf && openBookEl && !reducedMotion.matches) {
       isFlipping = true;
       const frontSlot = flipLeaf.querySelector('.lp-flip-front');
       const backSlot = flipLeaf.querySelector('.lp-flip-back');
+      const leftEl = openBookEl.querySelector('.lp-page-left');
+      const rightEl = openBookEl.querySelector('.lp-page-right');
 
-      if (dir > 0) {
-        const outRight = buildPageInner(activeBook, prevSpread.right ?? currentPage);
-        const inLeft = buildPageInner(activeBook, nextSpread.left ?? next);
-        frontSlot.innerHTML = outRight.html;
-        backSlot.innerHTML = inLeft.html;
+      if (layout === 'single') {
+        frontSlot.innerHTML = buildFlipFaceMarkup(activeBook, currentPage);
+        backSlot.innerHTML = buildFlipFaceMarkup(activeBook, next);
+        currentPage = next;
+        window.libraryStorage.setLastPage(activeBook.id, currentPage, totalPages);
+        renderBookSpread();
+      } else if (dir > 0) {
+        // Forward turn: leaf starts flat on the right carrying old right page (front),
+        // flips leftward revealing new right page underneath, and lands showing new left page (back).
+        frontSlot.innerHTML = buildFlipFaceMarkup(activeBook, prevSpread.right ?? currentPage);
+        backSlot.innerHTML = buildFlipFaceMarkup(activeBook, nextSpread.left ?? next);
+        currentPage = next;
+        window.libraryStorage.setLastPage(activeBook.id, currentPage, totalPages);
+        renderPageSlot(rightEl, activeBook, nextSpread.right, currentPage === nextSpread.right);
+        updateReaderChrome();
       } else {
-        const inRight = buildPageInner(activeBook, nextSpread.right ?? next);
-        const outLeft = buildPageInner(activeBook, prevSpread.left ?? currentPage);
-        frontSlot.innerHTML = inRight.html;
-        backSlot.innerHTML = outLeft.html;
+        // Backward turn: leaf starts flat on the left carrying old left page (back),
+        // flips rightward revealing new left page underneath, and lands showing new right page (front).
+        frontSlot.innerHTML = buildFlipFaceMarkup(activeBook, nextSpread.right ?? next);
+        backSlot.innerHTML = buildFlipFaceMarkup(activeBook, prevSpread.left ?? currentPage);
+        currentPage = next;
+        window.libraryStorage.setLastPage(activeBook.id, currentPage, totalPages);
+        renderPageSlot(leftEl, activeBook, nextSpread.left, currentPage === nextSpread.left);
+        updateReaderChrome();
       }
 
-      currentPage = next;
-      window.libraryStorage.setLastPage(activeBook.id, currentPage, totalPages);
-      renderBookSpread();
-
       flipLeaf.dataset.flipping = dir > 0 ? 'forward' : 'backward';
-      await wait(layout === 'single' ? 390 : 470);
+      await wait(layout === 'single' ? 390 : 490);
+      if (!activeBook) return;
       delete flipLeaf.dataset.flipping;
+      renderBookSpread();
       isFlipping = false;
     } else {
       currentPage = next;
@@ -300,7 +345,22 @@
 
   function stepPage(delta) {
     if (!activeBook) return;
-    goToPage(currentPage + delta, { animate: true, direction: delta > 0 ? 1 : -1 });
+    if (delta > 0 && !canTurnForward()) return;
+    if (delta < 0 && !canTurnBackward()) return;
+    const layout = effectiveLayout();
+    if (layout === 'single') {
+      goToPage(currentPage + delta, { animate: true, direction: delta > 0 ? 1 : -1 });
+      return;
+    }
+    const spread = spreadPagesFor(currentPage, 'spread');
+    if (delta > 0) {
+      const nextSpreadStart = spread.left === 0 ? 2 : spread.left + 2;
+      if (nextSpreadStart <= totalPages) goToPage(nextSpreadStart, { animate: true, direction: 1 });
+      else if (currentPage < totalPages) goToPage(totalPages, { animate: true, direction: 1 });
+    } else if (spread.left >= 2) {
+      const prevTarget = spread.left === 2 ? 1 : spread.left - 2;
+      goToPage(prevTarget, { animate: true, direction: -1 });
+    }
   }
 
   function buildReaderShellHtml(book) {
@@ -308,34 +368,36 @@
       <div class="lp-reader-shell" data-ready="false" style="${paletteStyle(book)}">
         <header class="lp-reader-topbar">
           <div class="lp-reader-titlewrap">
-            <button type="button" class="lp-reader-btn lp-reader-btn-close" data-close-reader aria-label="Close reader">← Shelf</button>
             <div class="lp-reader-titlemeta">
               <strong>${esc(book.title)}</strong>
               <span data-reader-chapter>${esc(book.authorNames)}</span>
             </div>
           </div>
+          <div class="lp-reader-meta-pill">
+            <span class="lp-page-indicator" data-page-indicator>PAGE 1 / ${totalPages}</span>
+            <span class="lp-reader-progress-text" data-progress-text>0% read</span>
+          </div>
           <div class="lp-reader-actions">
             <button type="button" class="lp-reader-btn" data-toggle-drawer="toc" aria-pressed="false">Contents</button>
-            <button type="button" class="lp-reader-btn" data-toggle-bookmark aria-pressed="false">☆ Bookmark</button>
+            <button type="button" class="lp-reader-btn" data-toggle-bookmark aria-pressed="false" aria-label="Bookmark page">☆</button>
             <button type="button" class="lp-reader-btn" data-toggle-drawer="bookmarks" aria-pressed="false">Bookmarks (0)</button>
-            <button type="button" class="lp-reader-btn" data-toggle-complete aria-pressed="false">Mark Completed</button>
-            <button type="button" class="lp-reader-btn" data-reader-layout>1-Page View</button>
-            <label class="lp-reader-btn" title="Import authorized TXT, Markdown, or JSON edition">
-              Import File
-              <input type="file" accept=".txt,.md,.json" data-import-edition hidden>
-            </label>
+            <form class="lp-reader-jumpgroup" data-jump-form aria-label="Jump to page">
+              <label for="lpReaderJumpInput" class="lp-jump-label">p.</label>
+              <input id="lpReaderJumpInput" class="lp-reader-jumpinput" data-jump-input type="number" min="1" max="${totalPages}" value="1" aria-label="Page number">
+            </form>
+            <button type="button" class="lp-reader-close-icon" data-close-reader aria-label="Close book and return to shelf" title="Close book (Esc)">×</button>
           </div>
         </header>
 
         <div class="lp-reader-desk">
           <div class="lp-open-book" data-layout="${effectiveLayout()}">
-            <article class="lp-page lp-page-left" title="Click left page to turn backward">
+            <article class="lp-page lp-page-left" role="region" aria-label="Left page — click to turn backward">
               <header class="lp-page-head"><span data-head-left></span><span data-head-right></span></header>
               <div class="lp-page-scroll" data-page-scroll></div>
               <footer class="lp-page-foot"><span data-foot-left></span><span class="lp-page-num-pill" data-foot-right></span></footer>
             </article>
             <div class="lp-book-gutter" aria-hidden="true"></div>
-            <article class="lp-page lp-page-right" title="Click right page to turn forward">
+            <article class="lp-page lp-page-right" role="region" aria-label="Right page — click to turn forward">
               <header class="lp-page-head"><span data-head-left></span><span data-head-right></span></header>
               <div class="lp-page-scroll" data-page-scroll></div>
               <footer class="lp-page-foot"><span data-foot-left></span><span class="lp-page-num-pill" data-foot-right></span></footer>
@@ -355,29 +417,14 @@
           </aside>
         </div>
 
-        <footer class="lp-reader-bottom">
-          <div class="lp-reader-navgroup">
-            <button type="button" class="lp-reader-btn" data-nav="first" aria-label="First page">|&lt; First</button>
-            <button type="button" class="lp-reader-btn" data-nav="prev" aria-label="Previous page">‹ Prev</button>
-            <span class="lp-page-indicator" data-page-indicator>PAGE 1 / ${totalPages}</span>
-            <button type="button" class="lp-reader-btn" data-nav="next" aria-label="Next page">Next ›</button>
-            <button type="button" class="lp-reader-btn" data-nav="last" aria-label="Last page">Last &gt;|</button>
-          </div>
-          <div class="lp-reader-progress-wrap">
-            <div class="lp-reader-progress-track"><div class="lp-reader-progress-fill" data-progress-fill></div></div>
-            <span class="lp-reader-progress-text" data-progress-text>0% read</span>
-          </div>
-          <form class="lp-reader-jumpgroup" data-jump-form>
-            <label for="lpReaderJumpInput" style="font-size:.76rem;">Go to page</label>
-            <input id="lpReaderJumpInput" class="lp-reader-jumpinput" data-jump-input type="number" min="1" max="${totalPages}" value="1">
-            <button type="submit" class="lp-reader-btn">Go</button>
-          </form>
-        </footer>
+        <div class="lp-reader-progress-track lp-reader-progress-edge" aria-hidden="true">
+          <div class="lp-reader-progress-fill" data-progress-fill></div>
+        </div>
       </div>
     `;
   }
 
-  function buildLaunchStageHtml(book, originRect) {
+  function originMetrics(originRect) {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     let tx = 0;
@@ -386,11 +433,16 @@
     if (originRect && originRect.width > 0) {
       tx = Math.round(originRect.left + originRect.width / 2 - vw / 2);
       ty = Math.round(originRect.top + originRect.height / 2 - vh / 2);
-      scale = Math.max(0.42, Math.min(1.05, originRect.width / 250));
+      scale = Math.max(0.36, Math.min(1.05, originRect.width / 250));
     }
+    return { tx, ty, scale };
+  }
+
+  function buildLaunchStageHtml(book, originRect, initialPhase = '') {
+    const { tx, ty, scale } = originMetrics(originRect);
     return `
       <div class="lp-launch-stage" data-launch-stage style="${paletteStyle(book)}">
-        <div class="lp-launch-book" data-launch-book style="--lb-tx:${tx}px;--lb-ty:${ty}px;--lb-scale:${scale};">
+        <div class="lp-launch-book" data-launch-book ${initialPhase ? `data-phase="${initialPhase}"` : ''} style="--lb-tx:${tx}px;--lb-ty:${ty}px;--lb-scale:${scale};">
           <div class="lp-launch-shadow"></div>
           <div class="lp-launch-back"></div>
           <div class="lp-launch-spine"><span>${esc(book.title)}</span></div>
@@ -412,22 +464,24 @@
   }
 
   async function open(book, options = {}) {
-    if (!book) return;
+    if (!book || isClosing) return;
     ensureTheater();
 
     activeBook = book;
+    activeOptions = options;
     totalPages = Math.max(200, Number(book.totalPages) || 240);
     const saved = window.libraryStorage.getBookProgress(book.id, totalPages);
     currentPage = options.startPage ? Math.min(totalPages, Math.max(1, Number(options.startPage))) : saved.lastPage;
     drawerMode = '';
     isFlipping = false;
+    isClosing = false;
 
     triggerElement = options.sourceEl || null;
     if (triggerElement) triggerElement.dataset.opening = 'true';
-    const originRect = triggerElement ? triggerElement.getBoundingClientRect() : null;
+    savedOriginRect = options.sourceRect || (triggerElement ? triggerElement.getBoundingClientRect() : null);
 
     const skipAnim = Boolean(options.skipAnimation || reducedMotion.matches);
-    theater.innerHTML = (skipAnim ? '' : buildLaunchStageHtml(book, originRect)) + buildReaderShellHtml(book);
+    theater.innerHTML = (skipAnim ? '' : buildLaunchStageHtml(book, savedOriginRect)) + buildReaderShellHtml(book);
     theater.hidden = false;
     document.body.style.overflow = 'hidden';
 
@@ -443,42 +497,77 @@
       const launchBook = theater.querySelector('[data-launch-book]');
       const launchStage = theater.querySelector('[data-launch-stage]');
       await wait(30);
-      if (!activeBook) return;
+      if (!activeBook || isClosing) return;
       if (launchBook) launchBook.dataset.phase = 'centered';
-      await wait(360);
-      if (!activeBook) return;
+      await wait(340);
+      if (!activeBook || isClosing) return;
       if (launchBook) launchBook.dataset.phase = 'opening';
-      await wait(540);
-      if (!activeBook) return;
+      await wait(520);
+      if (!activeBook || isClosing) return;
       if (launchStage) launchStage.dataset.fading = 'true';
       if (shell) shell.dataset.ready = 'true';
-      await wait(320);
-      if (launchStage) launchStage.remove();
+      await wait(300);
+      if (launchStage && launchStage.parentElement) launchStage.remove();
     } else if (shell) {
       shell.dataset.ready = 'true';
     }
 
+    if (typeof activeOptions.onOpenComplete === 'function') {
+      activeOptions.onOpenComplete();
+    }
     theater.querySelector('[data-close-reader]')?.focus({ preventScroll: true });
   }
 
-  function close() {
-    if (!theater || theater.hidden) return;
+  async function close() {
+    if (!theater || theater.hidden || isClosing) return;
+    isClosing = true;
+    isFlipping = false;
+    drawerMode = '';
+
+    const closingBook = activeBook;
+    const closingEl = triggerElement;
+    const closeCb = activeOptions.onCloseComplete;
+    const freshRect = closingEl && document.body.contains(closingEl) && closingEl.id !== 'libraryIntroStage'
+      ? closingEl.getBoundingClientRect()
+      : savedOriginRect;
+
+    const skipAnim = Boolean(activeOptions.skipAnimation || reducedMotion.matches);
+    const shell = theater.querySelector('.lp-reader-shell');
+
+    if (!skipAnim && closingBook) {
+      if (shell) shell.dataset.ready = 'false';
+      theater.insertAdjacentHTML('beforeend', buildLaunchStageHtml(closingBook, freshRect, 'opening'));
+      const launchBook = theater.querySelector('[data-launch-book]');
+      const launchStage = theater.querySelector('[data-launch-stage]');
+      await wait(24);
+      if (launchBook) launchBook.dataset.phase = 'centered';
+      await wait(360);
+      if (launchBook) delete launchBook.dataset.phase;
+      await wait(340);
+      if (launchStage) launchStage.dataset.fading = 'true';
+      theater.dataset.visible = 'false';
+      await wait(220);
+    }
+
     theater.dataset.visible = 'false';
     theater.hidden = true;
     theater.innerHTML = '';
     document.body.style.overflow = '';
-    if (triggerElement) {
-      delete triggerElement.dataset.opening;
-      if (typeof triggerElement.focus === 'function') triggerElement.focus({ preventScroll: true });
+    if (closingEl) {
+      delete closingEl.dataset.opening;
+      if (typeof closingEl.focus === 'function') closingEl.focus({ preventScroll: true });
     }
     triggerElement = null;
+    savedOriginRect = null;
     activeBook = null;
+    activeOptions = {};
     isFlipping = false;
-    drawerMode = '';
+    isClosing = false;
+    if (typeof closeCb === 'function') closeCb();
   }
 
   function handleTheaterClick(event) {
-    if (!activeBook) return;
+    if (!activeBook || isClosing) return;
 
     const closeBtn = event.target.closest('[data-close-reader]');
     if (closeBtn || event.target === theater) {
@@ -486,15 +575,8 @@
       return;
     }
 
-    const navBtn = event.target.closest('[data-nav]');
-    if (navBtn) {
-      const dir = navBtn.dataset.nav;
-      if (dir === 'first') goToPage(1, { direction: -1 });
-      else if (dir === 'prev') stepPage(-1);
-      else if (dir === 'next') stepPage(1);
-      else if (dir === 'last') goToPage(totalPages, { direction: 1 });
-      return;
-    }
+    // Center binding must never trigger accidental page turns
+    if (event.target.closest('.lp-book-gutter')) return;
 
     const drawerToggle = event.target.closest('[data-toggle-drawer]');
     if (drawerToggle) {
@@ -532,42 +614,20 @@
       return;
     }
 
-    if (event.target.closest('[data-toggle-complete]')) {
-      const prev = window.libraryStorage.getBookProgress(activeBook.id, totalPages);
-      window.libraryStorage.setCompleted(activeBook.id, !prev.completed, totalPages);
-      updateReaderChrome();
-      return;
-    }
+    if (event.target.closest('[data-jump-form]')) return;
 
-    if (event.target.closest('[data-reader-layout]')) {
-      layoutMode = layoutMode === 'spread' ? 'single' : 'spread';
-      renderBookSpread();
-      return;
-    }
+    // Click right page -> turn forward; click left page -> turn backward (ignore active text highlight drags)
+    if (window.getSelection && String(window.getSelection()).trim().length > 0) return;
 
-    // Click right page -> turn forward; click left page -> turn backward (unless selecting text)
-    if (window.getSelection && String(window.getSelection()).length > 0) return;
     const rightPage = event.target.closest('.lp-page-right');
     if (rightPage) {
-      const layout = effectiveLayout();
-      if (layout === 'single') {
-        if (currentPage < totalPages) stepPage(1);
-      } else {
-        const spread = spreadPagesFor(currentPage, 'spread');
-        const nextSpreadStart = spread.left === 0 ? 2 : spread.left + 2;
-        if (nextSpreadStart <= totalPages) goToPage(nextSpreadStart, { direction: 1 });
-        else if (currentPage < totalPages) goToPage(totalPages, { direction: 1 });
-      }
+      stepPage(1);
       return;
     }
 
     const leftPage = event.target.closest('.lp-page-left');
     if (leftPage) {
-      const spread = spreadPagesFor(currentPage, 'spread');
-      if (spread.left >= 2) {
-        const prevTarget = spread.left === 2 ? 1 : spread.left - 2;
-        goToPage(prevTarget, { direction: -1 });
-      }
+      stepPage(-1);
     }
   }
 
@@ -582,14 +642,7 @@
       window.libraryContentEngine.clearCacheForBook(activeBook.id);
       totalPages = Math.max(200, parsed.pages.length);
       await goToPage(1, { animate: false });
-      if (typeof window.showToast === 'function') {
-        window.showToast(`Imported "${file.name}" (${parsed.pages.length} pages)`);
-      }
-    } catch (err) {
-      if (typeof window.showToast === 'function') {
-        window.showToast(err?.message || 'Could not import document', true);
-      }
-    } finally {
+    } catch {} finally {
       fileInput.value = '';
     }
   }
@@ -603,7 +656,7 @@
   });
 
   function handleKeydown(event) {
-    if (!activeBook || !theater || theater.hidden) return;
+    if (!activeBook || !theater || theater.hidden || isClosing) return;
     if (event.target && /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) {
       if (event.key === 'Escape') event.target.blur();
       return;
@@ -662,4 +715,3 @@
     getState() { return activeBook ? { bookId: activeBook.id, currentPage, totalPages } : null; },
   };
 })();
-

@@ -223,11 +223,11 @@
 /* ─── Phase 3: Full Open-Book Reader Shell ─── */
 .lp-reader-shell {
   position: relative;
-  width: min(1320px, 100%);
-  height: min(94dvh, 880px);
+  width: min(1340px, 100%);
+  height: min(95dvh, 900px);
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 10px;
+  grid-template-rows: auto minmax(0, 1fr) 4px;
+  gap: 8px;
   opacity: 0;
   transform: scale(.96);
   transition: opacity .35s ease, transform .38s cubic-bezier(.22, 1, .36, 1);
@@ -242,13 +242,51 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 10px 16px;
+  gap: 14px;
+  padding: 8px 14px;
   border-radius: 6px;
-  background: #172b22f0;
-  border: 1px solid #d5c19442;
+  background: #172b22e8;
+  border: 1px solid #d5c19438;
   color: #f4eedb;
   flex-wrap: wrap;
+}
+
+.lp-reader-meta-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lp-jump-label {
+  font: 600 .72rem/1 var(--lp-mono);
+  color: #d7c79b;
+}
+
+.lp-reader-close-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid #d7c79b4f;
+  background: #1f372d;
+  color: #f7f0dc;
+  font: 400 1.25rem/1 var(--lp-sans);
+  cursor: pointer;
+  transition: background-color .16s, border-color .16s, transform .16s;
+}
+
+.lp-reader-close-icon:hover {
+  background: #4e2d26;
+  border-color: #e6b8a6;
+  transform: scale(1.06);
+}
+
+.lp-reader-progress-edge {
+  height: 3px;
+  border-radius: 999px;
+  background: #ffffff1f;
+  overflow: hidden;
 }
 
 .lp-reader-titlewrap {
@@ -399,6 +437,7 @@
 
 .lp-book-gutter {
   position: relative;
+  cursor: default;
   background: linear-gradient(90deg,
     #d2c6a8 0%,
     #9f9072 36%,
@@ -422,9 +461,22 @@
     #f6f0de;
   color: #202a24;
   overflow: hidden;
-  cursor: pointer;
+  cursor: default;
   user-select: text;
-  transition: box-shadow .22s ease;
+  transition: box-shadow .22s ease, background-color .18s ease;
+}
+
+.lp-page-left[data-can-prev="true"],
+.lp-page-right[data-can-next="true"] {
+  cursor: pointer;
+}
+
+.lp-page-right[data-can-next="true"]:hover {
+  box-shadow: inset 18px 0 28px #2e221118, inset -16px -12px 26px #745c341f;
+}
+
+.lp-page-left[data-can-prev="true"]:hover {
+  box-shadow: inset -18px 0 28px #2e221118, inset 16px -12px 26px #745c341f;
 }
 
 .lp-page-left {
@@ -711,12 +763,18 @@
 .lp-flip-face {
   position: absolute;
   inset: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
   backface-visibility: hidden;
   border-radius: 0 4px 4px 0;
-  background: #f6f0de;
+  background:
+    radial-gradient(circle at 20% 15%, #fffdf6 0%, transparent 55%),
+    repeating-linear-gradient(0deg, #00000003 0 1px, transparent 1px 28px),
+    #f6f0de;
+  color: #202a24;
   padding: clamp(16px, 2.3vw, 30px) clamp(18px, 2.8vw, 38px);
   overflow: hidden;
-  box-shadow: 0 12px 28px #0a140f40;
+  box-shadow: 0 14px 32px #0a140f4c;
 }
 
 .lp-flip-front::after,
@@ -848,7 +906,7 @@
   position: absolute;
   top: 64px;
   right: 14px;
-  bottom: 66px;
+  bottom: 18px;
   width: min(390px, calc(100% - 28px));
   z-index: 30;
   display: grid;
