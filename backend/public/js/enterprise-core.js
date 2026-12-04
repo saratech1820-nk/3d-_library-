@@ -5,11 +5,7 @@
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ENTITIES[c]);
 
   async function request(method, path, body) {
-    const opts = {
-      method,
-      credentials: 'same-origin',
-      headers: {},
-    };
+    const opts = { method, credentials: 'same-origin', headers: {} };
     if (body !== undefined) {
       opts.headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(body);
@@ -77,24 +73,41 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     const bd = modalBackdrop();
-    const closeBtn = document.getElementById('entModalClose');
-    if (closeBtn) closeBtn.addEventListener('click', closeModal);
-    if (bd) {
-      bd.addEventListener('click', (e) => {
-        if (e.target === bd) closeModal();
-      });
-    }
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && bd && !bd.hidden) closeModal();
-    });
+    document.getElementById('entModalClose')?.addEventListener('click', closeModal);
+    bd?.addEventListener('click', (e) => { if (e.target === bd) closeModal(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && bd && !bd.hidden) closeModal(); });
   });
 
-  function statCard(label, value, foot = '', accent = '') {
-    return `<article class="ent-stat-card">
-      <span class="ent-stat-label">${esc(label)}</span>
-      <strong class="ent-stat-value" ${accent ? `style="color:${esc(accent)}"` : ''}>${esc(value)}</strong>
-      ${foot ? `<span class="ent-stat-foot">${esc(foot)}</span>` : ''}
-    </article>`;
+  function navLineIcon(id) {
+    const icons = {
+      overview: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
+      dashboard: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>',
+      books: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+      catalog: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+      explore: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
+      categories: '<path d="M3 7h18M3 12h18M3 17h12"/>',
+      students: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>',
+      librarians: '<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/>',
+      circulation: '<polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/>',
+      issue: '<line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/>',
+      return: '<line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/>',
+      history: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>',
+      loans: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+      continue: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+      reading: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>',
+      completed: '<polyline points="20 6 9 17 4 12"/>',
+      bookmarks: '<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>',
+      reservations: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>',
+      overdue: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+      fines: '<line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+      reports: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+      notifications: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+      audit: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
+      settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+      profile: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    };
+    const path = icons[id] || '<circle cx="12" cy="12" r="4"/>';
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
   }
 
   function statusBadge(status) {
@@ -106,7 +119,33 @@
     return `<span class="ent-badge ${cls}">${esc(s)}</span>`;
   }
 
-  // Reusable DataTable with Search, Sort, Filter, Pagination & Empty State
+  function editorialHeader(kicker, title, subtitle, rightNote = '') {
+    const today = rightNote || new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+    return `
+      <header class="ent-ed-header">
+        <div>
+          <span class="ent-ed-kicker">${esc(kicker)}</span>
+          <h2 class="ent-ed-title">${esc(title)}</h2>
+          ${subtitle ? `<p class="ent-ed-subtitle">${esc(subtitle)}</p>` : ''}
+        </div>
+        <div class="ent-ed-datestamp">${esc(today)}</div>
+      </header>
+    `;
+  }
+
+  function miniBookCover(book, idx = 0) {
+    const palettes = window.libraryCatalogData?.PALETTES || [{ cover: '#19352B', ink: '#EFE3C2' }];
+    const local = window.libraryCatalogData?.BOOKS?.find((b) => b.id === book.id || (b.isbn && b.isbn === book.isbn));
+    const p = local?.palette || palettes[idx % palettes.length];
+    return `
+      <div class="ent-mini-cover" style="--mc-bg:${esc(p.cover)};--mc-ink:${esc(p.ink)};">
+        <span class="ent-mini-cover-cat">${esc(book.categoryCode || local?.categoryCode || 'IIST')} · ${esc(book.publicationYear || local?.publicationYear || '2024')}</span>
+        <strong class="ent-mini-cover-title">${esc(book.title)}</strong>
+        <span class="ent-mini-cover-author">${esc(book.authorNames || local?.authorNames || '')}</span>
+      </div>
+    `;
+  }
+
   function mountDataTable(container, {
     columns,
     rows,
@@ -138,9 +177,7 @@
           const av = a[sortKey] ?? '';
           const bv = b[sortKey] ?? '';
           if (typeof av === 'number' && typeof bv === 'number') return sortAsc ? av - bv : bv - av;
-          return sortAsc
-            ? String(av).localeCompare(String(bv))
-            : String(bv).localeCompare(String(av));
+          return sortAsc ? String(av).localeCompare(String(bv)) : String(bv).localeCompare(String(av));
         });
       }
       return list;
@@ -157,7 +194,7 @@
           <div class="ent-toolbar-group">
             <input type="search" class="ent-input" data-dt-search placeholder="${esc(searchPlaceholder)}" value="${esc(query)}" style="width:min(280px,100%);">
             ${filters.map((f) => `
-              <select class="ent-select" data-dt-filter="${esc(f.key)}" style="width:auto;min-width:150px;">
+              <select class="ent-select" data-dt-filter="${esc(f.key)}" style="width:auto;min-width:155px;">
                 <option value="">${esc(f.allLabel || ('All ' + f.label))}</option>
                 ${f.options.map((opt) => `<option value="${esc(opt.value)}" ${filterValues[f.key] === opt.value ? 'selected' : ''}>${esc(opt.label)}</option>`).join('')}
               </select>
@@ -197,24 +234,16 @@
           page = 1;
           paint();
           const nextInput = container.querySelector('[data-dt-search]');
-          if (nextInput) {
-            nextInput.focus();
-            nextInput.setSelectionRange(query.length, query.length);
-          }
+          if (nextInput) { nextInput.focus(); nextInput.setSelectionRange(query.length, query.length); }
         });
       }
       container.querySelectorAll('[data-dt-filter]').forEach((sel) => {
-        sel.addEventListener('change', (e) => {
-          filterValues[sel.dataset.dtFilter] = e.target.value;
-          page = 1;
-          paint();
-        });
+        sel.addEventListener('change', (e) => { filterValues[sel.dataset.dtFilter] = e.target.value; page = 1; paint(); });
       });
       container.querySelectorAll('[data-dt-sort]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const key = btn.dataset.dtSort;
-          if (sortKey === key) sortAsc = !sortAsc;
-          else { sortKey = key; sortAsc = true; }
+          if (sortKey === key) sortAsc = !sortAsc; else { sortKey = key; sortAsc = true; }
           paint();
         });
       });
@@ -226,31 +255,26 @@
     paint();
   }
 
-  function svgBarChart(items, { labelKey = 'label', valueKey = 'value', color = '#b6914f', height = 160 } = {}) {
-    if (!items || !items.length) return '<div class="ent-empty">No chart data available.</div>';
-    const max = Math.max(1, ...items.map((i) => Number(i[valueKey]) || 0));
-    const width = 420;
-    const barW = Math.max(24, Math.floor((width - 30) / items.length) - 14);
-    const bars = items.map((item, idx) => {
-      const val = Number(item[valueKey]) || 0;
-      const barH = Math.max(4, Math.round((val / max) * (height - 46)));
-      const x = 20 + idx * (barW + 14);
-      const y = height - 26 - barH;
+  function horizontalDisciplineBars(items) {
+    if (!items || !items.length) return '<div class="ent-empty">No discipline data recorded.</div>';
+    const max = Math.max(1, ...items.map((i) => Number(i.count) || 0));
+    return `<div class="ent-hbar-list">${items.map((item) => {
+      const pct = Math.max(6, Math.round(((Number(item.count) || 0) / max) * 100));
       return `
-        <rect x="${x}" y="${y}" width="${barW}" height="${barH}" rx="4" fill="${esc(color)}"></rect>
-        <text x="${x + barW / 2}" y="${y - 5}" text-anchor="middle" font-size="11" font-weight="600" fill="#1b221e">${val}</text>
-        <text x="${x + barW / 2}" y="${height - 8}" text-anchor="middle" font-size="10.5" fill="#5d6861">${esc(String(item[labelKey]).slice(0, 10))}</text>
+        <div class="ent-hbar-row">
+          <div class="ent-hbar-meta">
+            <strong>${esc(item.label)}</strong>
+            <span>${esc(item.count)}</span>
+          </div>
+          <div class="ent-hbar-track"><div class="ent-hbar-fill" style="width:${pct}%;"></div></div>
+        </div>
       `;
-    }).join('');
-    return `<svg viewBox="0 0 ${width} ${height}" style="width:100%;max-height:${height}px;display:block;" role="img" aria-label="Analytics bar chart">${bars}</svg>`;
+    }).join('')}</div>`;
   }
 
   function exportCsv(filename, headers, rows) {
     const csvCell = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
-    const lines = [
-      headers.map(csvCell).join(','),
-      ...rows.map((r) => r.map(csvCell).join(',')),
-    ];
+    const lines = [headers.map(csvCell).join(','), ...rows.map((r) => r.map(csvCell).join(','))];
     const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -262,13 +286,11 @@
     URL.revokeObjectURL(url);
   }
 
-  // Shared DashboardLayout shell (Sidebar + TopNavigation + ProfileDropdown + NotificationDrawer)
   function mountDashboardLayout({
     user,
     navItems,
     activeNav,
     pageTitle,
-    pageSubtitle,
     onNavigate,
     onSearch,
     onLogout,
@@ -277,6 +299,7 @@
     const root = document.getElementById('portalRoot');
     const initials = (user.fullName || user.username || 'LP').split(/\s+/).map((p) => p[0]).join('').slice(0, 2).toUpperCase();
     const roleLabel = user.role === 'ADMIN' ? 'Administrator' : user.role === 'LIBRARIAN' ? 'Librarian' : 'Student';
+    const portalLabel = user.role === 'ADMIN' ? 'Administration' : user.role === 'LIBRARIAN' ? 'Operations' : 'Reading Room';
 
     root.innerHTML = `
       <div class="ent-shell">
@@ -290,18 +313,30 @@
               </span>
             </a>
           </div>
+
           <nav class="ent-sidebar-nav" aria-label="${esc(roleLabel)} navigation">
             ${navItems.map((item) => {
               if (item.group) return `<div class="ent-nav-group-label">${esc(item.group)}</div>`;
               const isCurrent = item.id === activeNav;
               return `<button type="button" class="ent-nav-item" data-nav-id="${esc(item.id)}" aria-current="${isCurrent ? 'page' : 'false'}">
-                <span class="ent-nav-left"><span class="ent-nav-dot" aria-hidden="true"></span><span>${esc(item.label)}</span></span>
+                ${navLineIcon(item.id)}
+                <span>${esc(item.label)}</span>
               </button>`;
             }).join('')}
           </nav>
+
           <div class="ent-sidebar-foot">
-            <a href="/#home" class="ent-public-link">← Public Digital Library</a>
-            <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-action-logout style="background:#213028;border-color:#34493e;color:#e8ece8;">Logout</button>
+            <div class="ent-sidebar-user">
+              <span class="ent-sidebar-avatar">${esc(initials)}</span>
+              <div class="ent-sidebar-user-meta">
+                <strong>${esc(user.fullName)}</strong>
+                <span>${esc(roleLabel)}</span>
+              </div>
+            </div>
+            <div class="ent-sidebar-links">
+              <a href="/#home" class="ent-public-link">← Digital Library</a>
+              <button type="button" class="ent-public-link" data-action-logout style="border:0;background:transparent;cursor:pointer;color:#DFCA99;">Logout</button>
+            </div>
           </div>
         </aside>
         <div class="ent-scrim" id="entScrim" data-open="false"></div>
@@ -311,17 +346,18 @@
             <div class="ent-topbar-left">
               <button type="button" class="ent-icon-btn ent-mobile-menu" id="entMenuBtn" aria-label="Toggle navigation">☰</button>
               <div class="ent-page-heading">
+                <div class="ent-breadcrumb">IIST Central Library / ${esc(portalLabel)} / <span>${esc(pageTitle)}</span></div>
                 <h1 id="entPageTitle">${esc(pageTitle)}</h1>
-                <p id="entPageSubtitle">${esc(pageSubtitle || '')}</p>
               </div>
             </div>
+
             <div class="ent-topbar-right">
               <div class="ent-global-search">
-                <input type="search" class="ent-input" id="entGlobalSearch" placeholder="Quick search…" aria-label="Global search">
+                <input type="search" class="ent-input" id="entGlobalSearch" placeholder="Search collection…" aria-label="Global search">
               </div>
               <span class="ent-role-pill">${esc(roleLabel)}</span>
               <button type="button" class="ent-icon-btn" id="entNotifBell" aria-label="Notifications">
-                🔔
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
                 <span class="ent-notif-badge" id="entNotifCount" hidden>0</span>
               </button>
               <div class="ent-profile-wrap">
@@ -339,14 +375,14 @@
                   </div>
                   <button type="button" class="ent-dropdown-item" data-nav-id="profile">My Profile &amp; Password</button>
                   <a href="/#home" class="ent-dropdown-item" style="display:block;text-decoration:none;">Public Digital Library</a>
-                  <button type="button" class="ent-dropdown-item" data-action-logout style="color:var(--ent-danger);">Sign Out</button>
+                  <button type="button" class="ent-dropdown-item" data-action-logout style="color:var(--ent-error);">Sign Out</button>
                 </div>
               </div>
             </div>
           </header>
 
           <main class="ent-workspace" id="entWorkspace" tabindex="-1">
-            <div class="ent-empty">Loading workspace…</div>
+            <div class="ent-empty">Loading editorial workspace…</div>
           </main>
         </div>
       </div>
@@ -363,17 +399,14 @@
 
     root.querySelectorAll('[data-nav-id]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const id = btn.dataset.navId;
         toggleDrawer(false);
-        if (id === 'logout') {
-          (onLogout || window.entRouter?.logout)?.();
-          return;
-        }
-        onNavigate(id);
+        onNavigate(btn.dataset.navId);
       });
     });
 
-    root.querySelectorAll('[data-action-logout]').forEach((btn) => btn.addEventListener('click', () => (onLogout || window.entRouter?.logout)?.()));
+    root.querySelectorAll('[data-action-logout]').forEach((btn) => {
+      btn.addEventListener('click', () => (onLogout || window.entRouter?.logout)?.());
+    });
 
     const profileBtn = document.getElementById('entProfileBtn');
     const profileMenu = document.getElementById('entProfileMenu');
@@ -399,12 +432,12 @@
           bodyHtml: list.length === 0
             ? '<div class="ent-empty">You have no notifications.</div>'
             : list.map((n) => `
-              <div class="ent-card" style="padding:12px;border-left:3px solid ${n.isRead ? '#d6d2c6' : 'var(--ent-gold)'};">
-                <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+              <div style="padding:12px 14px;border:1px solid var(--ent-border);border-left:3px solid ${n.isRead ? 'var(--ent-border)' : 'var(--ent-gold)'};background:var(--ent-bg-soft);">
+                <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;">
                   <strong>${esc(n.title)}</strong>
                   <small style="color:var(--ent-muted);">${esc(n.createdAt)}</small>
                 </div>
-                <p style="margin:6px 0 0;font-size:.84rem;color:var(--ent-muted);">${esc(n.message)}</p>
+                <p style="margin:5px 0 0;font-size:.84rem;color:var(--ent-muted);">${esc(n.message)}</p>
                 ${n.isRead ? '' : `<button type="button" class="ent-link-btn" data-mark-read="${esc(n.id)}" style="margin-top:6px;">Mark as read</button>`}
               </div>
             `).join(''),
@@ -427,9 +460,7 @@
 
     const gSearch = document.getElementById('entGlobalSearch');
     gSearch?.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && typeof onSearch === 'function') {
-        onSearch(gSearch.value.trim());
-      }
+      if (e.key === 'Enter' && typeof onSearch === 'function') onSearch(gSearch.value.trim());
     });
 
     async function refreshNotifCount() {
@@ -437,77 +468,52 @@
         const res = await api.get('/notifications');
         const unread = (res.data || []).filter((n) => !n.isRead).length;
         const badge = document.getElementById('entNotifCount');
-        if (badge) {
-          badge.hidden = unread === 0;
-          badge.textContent = String(unread);
-        }
+        if (badge) { badge.hidden = unread === 0; badge.textContent = String(unread); }
       } catch {}
     }
     refreshNotifCount();
 
-    const workspace = document.getElementById('entWorkspace');
-    renderContent(workspace);
+    renderContent(document.getElementById('entWorkspace'));
   }
 
   async function renderProfileSection(workspace, user, onRefreshUser) {
     workspace.innerHTML = `
+      ${editorialHeader('Account & Security', 'My Profile', 'Review your institutional identity, contact record, and security credentials.')}
       <div class="ent-grid-2">
-        <section class="ent-card">
-          <header class="ent-card-head"><h3>Account Identity</h3></header>
-          <div class="ent-card-body">
-            <form class="ent-form" id="entProfileForm">
-              <div class="ent-field">
-                <label>Full Name</label>
-                <input class="ent-input" id="profName" value="${esc(user.fullName)}" ${user.role === 'STUDENT' ? 'readonly' : ''}>
+        <section class="ent-panel">
+          <div class="ent-sec-head"><h2>Identity &amp; Contact</h2></div>
+          <form class="ent-form" id="entProfileForm">
+            <div class="ent-field"><label>Full Name</label><input class="ent-input" id="profName" value="${esc(user.fullName)}" ${user.role === 'STUDENT' ? 'readonly' : ''}></div>
+            <div class="ent-field"><label>Email Address</label><input class="ent-input" value="${esc(user.email)}" readonly></div>
+            <div class="ent-field"><label>Phone Number</label><input class="ent-input" id="profPhone" value="${esc(user.phone || '')}" placeholder="+91-..."></div>
+            ${user.studentProfile ? `
+              <div class="ent-form-grid-2">
+                <div class="ent-field"><label>Student ID</label><input class="ent-input" value="${esc(user.studentProfile.studentId)}" readonly></div>
+                <div class="ent-field"><label>Department</label><input class="ent-input" value="${esc(user.studentProfile.departmentName)}" readonly></div>
               </div>
-              <div class="ent-field">
-                <label>Email Address</label>
-                <input class="ent-input" value="${esc(user.email)}" readonly>
+              <div class="ent-form-grid-2">
+                <div class="ent-field"><label>Course</label><input class="ent-input" value="${esc(user.studentProfile.course)}" readonly></div>
+                <div class="ent-field"><label>Semester</label><input class="ent-input" value="Semester ${esc(user.studentProfile.semester)}" readonly></div>
               </div>
-              <div class="ent-field">
-                <label>Phone Number</label>
-                <input class="ent-input" id="profPhone" value="${esc(user.phone || '')}" placeholder="+91-...">
+            ` : ''}
+            ${user.librarianProfile ? `
+              <div class="ent-form-grid-2">
+                <div class="ent-field"><label>Librarian ID</label><input class="ent-input" value="${esc(user.librarianProfile.librarianId)}" readonly></div>
+                <div class="ent-field"><label>Assigned Wing</label><input class="ent-input" value="${esc(user.librarianProfile.assignedWing)}" readonly></div>
               </div>
-              ${user.studentProfile ? `
-                <div class="ent-form-grid-2">
-                  <div class="ent-field"><label>Student ID</label><input class="ent-input" value="${esc(user.studentProfile.studentId)}" readonly></div>
-                  <div class="ent-field"><label>Department</label><input class="ent-input" value="${esc(user.studentProfile.departmentName)}" readonly></div>
-                </div>
-                <div class="ent-form-grid-2">
-                  <div class="ent-field"><label>Course</label><input class="ent-input" value="${esc(user.studentProfile.course)}" readonly></div>
-                  <div class="ent-field"><label>Semester</label><input class="ent-input" value="Semester ${esc(user.studentProfile.semester)}" readonly></div>
-                </div>
-              ` : ''}
-              ${user.librarianProfile ? `
-                <div class="ent-form-grid-2">
-                  <div class="ent-field"><label>Librarian ID</label><input class="ent-input" value="${esc(user.librarianProfile.librarianId)}" readonly></div>
-                  <div class="ent-field"><label>Assigned Wing</label><input class="ent-input" value="${esc(user.librarianProfile.assignedWing)}" readonly></div>
-                </div>
-              ` : ''}
-              <div><button type="submit" class="ent-btn ent-btn-primary">Save Contact Info</button></div>
-            </form>
-          </div>
+            ` : ''}
+            <div><button type="submit" class="ent-btn ent-btn-primary">Save Contact Info</button></div>
+          </form>
         </section>
 
-        <section class="ent-card">
-          <header class="ent-card-head"><h3>Security &amp; Password</h3></header>
-          <div class="ent-card-body">
-            <form class="ent-form" id="entPasswordForm">
-              <div class="ent-field">
-                <label for="curPw">Current Password</label>
-                <input type="password" class="ent-input" id="curPw" required>
-              </div>
-              <div class="ent-field">
-                <label for="newPw">New Password (minimum 8 characters)</label>
-                <input type="password" class="ent-input" id="newPw" minlength="8" required>
-              </div>
-              <div class="ent-field">
-                <label for="confirmPw">Confirm New Password</label>
-                <input type="password" class="ent-input" id="confirmPw" minlength="8" required>
-              </div>
-              <div><button type="submit" class="ent-btn ent-btn-gold">Update Password</button></div>
-            </form>
-          </div>
+        <section class="ent-panel">
+          <div class="ent-sec-head"><h2>Password &amp; Access</h2></div>
+          <form class="ent-form" id="entPasswordForm">
+            <div class="ent-field"><label for="curPw">Current Password</label><input type="password" class="ent-input" id="curPw" required></div>
+            <div class="ent-field"><label for="newPw">New Password (minimum 8 characters)</label><input type="password" class="ent-input" id="newPw" minlength="8" required></div>
+            <div class="ent-field"><label for="confirmPw">Confirm New Password</label><input type="password" class="ent-input" id="confirmPw" minlength="8" required></div>
+            <div><button type="submit" class="ent-btn ent-btn-gold">Update Password</button></div>
+          </form>
         </section>
       </div>
     `;
@@ -515,15 +521,10 @@
     document.getElementById('entProfileForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       try {
-        await api.patch('/profile', {
-          fullName: document.getElementById('profName').value,
-          phone: document.getElementById('profPhone').value,
-        });
+        await api.patch('/profile', { fullName: document.getElementById('profName').value, phone: document.getElementById('profPhone').value });
         toast('Profile updated successfully.');
         if (onRefreshUser) onRefreshUser();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
+      } catch (err) { toast(err.message, 'error'); }
     });
 
     document.getElementById('entPasswordForm').addEventListener('submit', async (e) => {
@@ -531,17 +532,12 @@
       const cur = document.getElementById('curPw').value;
       const nxt = document.getElementById('newPw').value;
       const conf = document.getElementById('confirmPw').value;
-      if (nxt !== conf) {
-        toast('New passwords do not match.', 'error');
-        return;
-      }
+      if (nxt !== conf) { toast('New passwords do not match.', 'error'); return; }
       try {
         await api.post('/auth/change-password', { currentPassword: cur, newPassword: nxt });
         toast('Password updated securely.');
         e.target.reset();
-      } catch (err) {
-        toast(err.message, 'error');
-      }
+      } catch (err) { toast(err.message, 'error'); }
     });
   }
 
@@ -552,10 +548,11 @@
     openModal,
     closeModal,
     confirmDialog,
-    statCard,
     statusBadge,
+    editorialHeader,
+    miniBookCover,
     mountDataTable,
-    svgBarChart,
+    horizontalDisciplineBars,
     exportCsv,
     mountDashboardLayout,
     renderProfileSection,

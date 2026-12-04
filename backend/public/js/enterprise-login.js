@@ -20,12 +20,12 @@
             </a>
           </div>
           <div class="ent-login-aside-copy">
-            <h1>Academic knowledge,<br>governed with precision.</h1>
-            <p>Sign in with your verified IIST Central Library credentials to access your assigned portal — Administration, Circulation Desk, or Student Reading Room.</p>
+            <h1>An institutional <em>reading room</em><br>built with quiet rigor.</h1>
+            <p>Sign in with your verified IIST Central Library credentials to enter your designated portal — Administration, Circulation Desk, or Student Reading Room.</p>
             <div class="ent-login-pillars">
               <div class="ent-login-pillar"><span>01</span> PostgreSQL-backed circulation, inventory &amp; audit trail</div>
-              <div class="ent-login-pillar"><span>02</span> PBKDF2-SHA256 authenticated sessions &amp; strict RBAC</div>
-              <div class="ent-login-pillar"><span>03</span> Connected to the 200+ page digital folio reader</div>
+              <div class="ent-login-pillar"><span>02</span> PBKDF2-SHA256 sessions &amp; strict role isolation</div>
+              <div class="ent-login-pillar"><span>03</span> Integrated with the 200+ page academic folio reader</div>
             </div>
           </div>
           <div>
@@ -36,7 +36,7 @@
         <main class="ent-login-main">
           <section class="ent-login-card" aria-labelledby="loginHeading">
             <h2 id="loginHeading">Sign in to LibraryPro</h2>
-            <p>Select your portal role and enter your campus credentials.</p>
+            <p>Select your role and enter your campus credentials.</p>
 
             <div class="ent-role-tabs" role="group" aria-label="Portal role selection">
               <button type="button" class="ent-role-tab" data-role-tab="ADMIN" aria-pressed="false">Administrator</button>
@@ -44,7 +44,7 @@
               <button type="button" class="ent-role-tab" data-role-tab="STUDENT" aria-pressed="true">Student</button>
             </div>
 
-            <div id="loginErrorBox" class="ent-alert ent-alert-error" ${prefillError ? '' : 'hidden'}>${esc(prefillError)}</div>
+            <div id="loginErrorBox" class="ent-alert ent-alert-error" style="margin-bottom:14px;" ${prefillError ? '' : 'hidden'}>${esc(prefillError)}</div>
 
             <form class="ent-form" id="entLoginForm" novalidate>
               <div class="ent-field">
@@ -67,7 +67,7 @@
                 <button type="button" class="ent-link-btn" id="forgotPwBtn">Forgot password?</button>
               </div>
 
-              <button type="submit" class="ent-btn ent-btn-primary" id="loginSubmitBtn" style="width:100%;min-height:42px;">
+              <button type="submit" class="ent-btn ent-btn-primary" id="loginSubmitBtn" style="width:100%;min-height:44px;">
                 Sign in securely
               </button>
             </form>
@@ -120,14 +120,8 @@
           </form>
           <div id="fpResult" hidden></div>
           <form class="ent-form" id="forgotStep2" hidden style="margin-top:8px;padding-top:12px;border-top:1px solid var(--ent-border);">
-            <div class="ent-field">
-              <label for="fpToken">Reset Token</label>
-              <input class="ent-input" id="fpToken" required>
-            </div>
-            <div class="ent-field">
-              <label for="fpNewPw">New Password (min 8 characters)</label>
-              <input type="password" class="ent-input" id="fpNewPw" minlength="8" required>
-            </div>
+            <div class="ent-field"><label for="fpToken">Reset Token</label><input class="ent-input" id="fpToken" required></div>
+            <div class="ent-field"><label for="fpNewPw">New Password (min 8 characters)</label><input type="password" class="ent-input" id="fpNewPw" minlength="8" required></div>
             <button type="submit" class="ent-btn ent-btn-gold">Confirm Password Reset</button>
           </form>
         `,
@@ -145,9 +139,7 @@
               box.innerHTML = `<p style="margin:0;">${esc(d.message)}</p>${d.resetToken ? `<p style="margin:6px 0 0;font-family:var(--ent-mono);font-size:.78rem;">Token: <strong>${esc(d.resetToken)}</strong></p>` : ''}`;
               if (d.resetToken) bd.querySelector('#fpToken').value = d.resetToken;
               bd.querySelector('#forgotStep2').hidden = false;
-            } catch (err) {
-              toast(err.message, 'error');
-            }
+            } catch (err) { toast(err.message, 'error'); }
           };
           bd.querySelector('#forgotStep2').onsubmit = async (ev) => {
             ev.preventDefault();
@@ -158,9 +150,7 @@
               });
               toast('Password reset successfully. Sign in with your new password.');
               closeModal();
-            } catch (err) {
-              toast(err.message, 'error');
-            }
+            } catch (err) { toast(err.message, 'error'); }
           };
         },
       });
@@ -182,12 +172,7 @@
       submitBtn.disabled = true;
       submitBtn.textContent = 'Authenticating…';
       try {
-        const res = await api.post('/auth/login', {
-          identifier,
-          password,
-          role: selectedRole,
-          rememberMe,
-        });
+        const res = await api.post('/auth/login', { identifier, password, role: selectedRole, rememberMe });
         toast(`Welcome back, ${res.data.user.fullName}`);
         onSuccess(res.data.user, res.data.portalRoute);
       } catch (err) {

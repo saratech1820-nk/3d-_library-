@@ -1,70 +1,101 @@
 (function () {
   'use strict';
 
-  const { esc, api, toast, openModal, closeModal, confirmDialog, statCard, statusBadge, mountDataTable, svgBarChart, exportCsv, mountDashboardLayout, renderProfileSection } = window.entUI;
+  const {
+    esc,
+    api,
+    toast,
+    openModal,
+    closeModal,
+    confirmDialog,
+    statusBadge,
+    editorialHeader,
+    horizontalDisciplineBars,
+    mountDataTable,
+    exportCsv,
+    mountDashboardLayout,
+    renderProfileSection,
+  } = window.entUI;
 
   const NAV_ITEMS = [
-    { group: 'Governance' },
-    { id: 'overview', label: 'Overview' },
+    { group: 'Overview' },
+    { id: 'overview', label: 'Dashboard' },
+    { group: 'Collection' },
     { id: 'books', label: 'Book Management' },
+    { id: 'categories', label: 'Categories' },
+    { group: 'People' },
     { id: 'students', label: 'Student Management' },
     { id: 'librarians', label: 'Librarian Management' },
     { group: 'Operations' },
     { id: 'circulation', label: 'Book Circulation' },
     { id: 'reservations', label: 'Reservations' },
     { id: 'fines', label: 'Fine Management' },
-    { group: 'Insights & Admin' },
+    { group: 'Intelligence' },
     { id: 'reports', label: 'Reports & Analytics' },
     { id: 'notifications', label: 'Notifications' },
-    { id: 'settings', label: 'System Settings' },
     { id: 'audit', label: 'Audit Logs' },
+    { group: 'System' },
+    { id: 'settings', label: 'System Settings' },
     { id: 'profile', label: 'My Profile' },
-    { id: 'logout', label: 'Logout' },
   ];
 
   const TITLES = {
-    overview: ['Administrator Overview', 'Real-time institutional snapshot across catalog, members, circulation, and fines'],
-    books: ['Book Management', 'Add, edit, upload covers, manage physical copy quantities, and archive titles'],
-    students: ['Student Management', 'Create student accounts with atomic server-side IDs (IIST26AI0001), manage status, and export'],
-    librarians: ['Librarian Management', 'Provision librarian credentials, permissions, and review desk activity'],
-    circulation: ['Book Circulation', 'Issue, return, renew, and audit physical copy loans'],
-    reservations: ['Reservations Queue', 'Allocate holds or cancel pending student reservations'],
-    fines: ['Fine Management', 'Review overdue fines, record desk payments, and authorize waivers'],
-    reports: ['Reports & Analytics', 'Inventory, student activity, circulation, overdue, and fine reports with CSV & PDF export'],
-    notifications: ['Notifications', 'Send campus-wide or role-targeted library announcements'],
-    settings: ['System Settings', 'Configure IIST borrowing policies, loan limits, and fine rates'],
-    audit: ['Audit Logs', 'Immutable PostgreSQL trail of authentication, student ID creation, and circulation actions'],
-    profile: ['My Profile', 'Manage administrator contact information and password'],
+    overview: ['Library Administration', 'Institutional Governance', 'Curated academic inventory, scholar records, circulation oversight, and fine ledger.'],
+    books: ['Book Management', 'Collection', 'Catalog metadata, cover curation, physical copy quantities, and archive governance.'],
+    categories: ['Academic Disciplines', 'Collection', 'Taxonomy across Computer Science, Artificial Intelligence, Data Management, and Software Engineering.'],
+    students: ['Student Management', 'People', 'Provision scholar accounts with atomic server-side IDs (IIST26AI0001), inspect history, and export records.'],
+    librarians: ['Librarian Management', 'People', 'Manage circulation staff credentials, wing assignments, and operational scopes.'],
+    circulation: ['Book Circulation', 'Operations', 'Issue, return, renew, and audit active physical copy loans across Floor 01 shelves.'],
+    reservations: ['Reservations Queue', 'Operations', 'Allocate available copies to waiting holds or release expired reservations.'],
+    fines: ['Fine Management', 'Operations', 'Audit overdue fine assessments, collect desk payments, and record authorized waivers.'],
+    reports: ['Reports & Analytics', 'Intelligence', 'Live collection inventory, circulation volume, scholar activity, and fine reconciliation with CSV & PDF export.'],
+    notifications: ['Institutional Dispatches', 'Intelligence', 'Compose targeted campus announcements and inspect delivery history.'],
+    audit: ['Audit Logs', 'Intelligence', 'Immutable PostgreSQL ledger of authentication, identity provisioning, and circulation events.'],
+    settings: ['System Settings', 'System', 'Configure IIST borrowing policies, loan durations, renewal allowances, and overdue fine rates.'],
+    profile: ['Administrator Profile', 'System', 'Manage institutional contact credentials and password security.'],
   };
 
+  const DISCIPLINE_NAMES = {
+    CS: 'Computer Science',
+    AI: 'Artificial Intelligence',
+    SE: 'Software Engineering',
+    DM: 'Data Management',
+  };
+
+  function mapDisciplineLabel(code) {
+    const clean = String(code || '').trim().toUpperCase();
+    return DISCIPLINE_NAMES[clean] || 'Other';
+  }
+
   function render(user, section = 'overview', options = {}) {
-    const [title, subtitle] = TITLES[section] || TITLES.overview;
+    const [title, group] = TITLES[section] || TITLES.overview;
     mountDashboardLayout({
       user,
       navItems: NAV_ITEMS,
       activeNav: section,
       pageTitle: title,
-      pageSubtitle: subtitle,
+      pageSubtitle: group,
       onNavigate: (next) => render(user, next, options),
-      onSearch: (q) => render(user, 'books', { ...options, query: q }),
+      onSearch: (q) => render(user, 'books', { ...options, query: q, category: '' }),
       onLogout: options.onLogout,
       renderContent: (ws) => loadSection(ws, user, section, options),
     });
   }
 
   async function loadSection(ws, user, section, options = {}) {
-    ws.innerHTML = '<div class="ent-empty">Loading data from PostgreSQL…</div>';
+    ws.innerHTML = '<div class="ent-empty">Loading institutional records from PostgreSQL…</div>';
     try {
       if (section === 'overview') return await renderOverview(ws, user);
       if (section === 'books') return await renderBooks(ws, user, options);
+      if (section === 'categories') return await renderCategories(ws, user, options);
       if (section === 'students') return await renderStudents(ws, user);
       if (section === 'librarians') return await renderLibrarians(ws, user);
       if (section === 'circulation') return await renderCirculation(ws, user);
       if (section === 'reservations') return await renderReservations(ws, user);
       if (section === 'fines') return await renderFines(ws, user);
       if (section === 'reports') return await renderReports(ws, user);
-      if (section === 'notifications') return await renderNotifications(ws, user);
-      if (section === 'settings') return await renderSettings(ws, user);
+      if (section === 'notifications') return await renderNotifications(ws);
+      if (section === 'settings') return await renderSettings(ws);
       if (section === 'audit') return await renderAudit(ws);
       if (section === 'profile') return await renderProfileSection(ws, user, options.onRefreshUser);
     } catch (err) {
@@ -74,68 +105,162 @@
 
   async function renderOverview(ws, user) {
     const { data } = await api.get('/admin/overview');
-    const k = data.kpis;
+    const k = data.kpis || {};
+    const [, kicker, subtitle] = TITLES.overview;
+
+    // Aggregate category counts cleanly in case backend emits lowercase/alias codes
+    const bucketMap = new Map();
+    ['Computer Science', 'Artificial Intelligence', 'Software Engineering', 'Data Management'].forEach((n) => bucketMap.set(n, 0));
+    (data.categoryDistribution || []).forEach((item) => {
+      const label = mapDisciplineLabel(item.category);
+      bucketMap.set(label, (bucketMap.get(label) || 0) + Number(item.count || 0));
+    });
+    const disciplineItems = Array.from(bucketMap.entries())
+      .filter(([label, count]) => label !== 'Other' || count > 0)
+      .map(([label, count]) => ({ label, count }));
+
+    const activityRows = (data.recentActivity || []).slice(0, 10);
+
     ws.innerHTML = `
-      <section class="ent-kpi-grid">
-        ${statCard('Total Books', k.totalBooks, 'Active catalog titles')}
-        ${statCard('Total Students', k.totalStudents, 'Registered borrowers')}
-        ${statCard('Total Librarians', k.totalLibrarians, 'Staff accounts')}
-        ${statCard('Books Issued', k.booksIssued, 'Active + overdue loans')}
-        ${statCard('Books Available', k.booksAvailable, 'Ready on Floor 01 shelves', 'var(--ent-success)')}
-        ${statCard('Pending Reservations', k.pendingReservations, 'Queued or Hold Ready')}
-        ${statCard('Overdue Books', k.overdueBooks, 'Require immediate follow-up', k.overdueBooks > 0 ? 'var(--ent-danger)' : '')}
-        ${statCard('Outstanding Fines', '₹' + Number(k.totalOutstandingFines).toFixed(2), 'Uncollected balance', k.totalOutstandingFines > 0 ? 'var(--ent-warning)' : '')}
+      ${editorialHeader(kicker, 'Library Administration', subtitle, 'IIST Central Archive · PostgreSQL Live')}
+
+      <section class="ent-admin-metrics-grid">
+        <article class="ent-hero-stat">
+          <div>
+            <span class="ent-metric-label">Total Catalog Volumes</span>
+            <div class="ent-hero-stat-num">${esc(k.totalBooks ?? 0)}</div>
+          </div>
+          <p>Active scholarly titles curated across Computer Science, Artificial Intelligence, Software Engineering, and Data Management.</p>
+        </article>
+
+        <div class="ent-tri-metrics">
+          <div class="ent-metric-col">
+            <span class="ent-metric-label">Total Students</span>
+            <div class="ent-metric-col-num" data-tone="forest">${esc(k.totalStudents ?? 0)}</div>
+            <span class="ent-metric-note">Registered academic borrowers</span>
+          </div>
+          <div class="ent-metric-col">
+            <span class="ent-metric-label">Books Issued</span>
+            <div class="ent-metric-col-num">${esc(k.booksIssued ?? 0)}</div>
+            <span class="ent-metric-note">Active physical circulation</span>
+          </div>
+          <div class="ent-metric-col">
+            <span class="ent-metric-label">Overdue Books</span>
+            <div class="ent-metric-col-num" data-tone="${Number(k.overdueBooks) > 0 ? 'error' : 'forest'}">${esc(k.overdueBooks ?? 0)}</div>
+            <span class="ent-metric-note">${Number(k.overdueBooks) > 0 ? 'Requires notice dispatch' : 'All loans in standing'}</span>
+          </div>
+        </div>
+
+        <div class="ent-secondary-strip">
+          <div class="ent-strip-item">
+            <span class="ent-metric-label">Total Librarians</span>
+            <strong>${esc(k.totalLibrarians ?? 0)}</strong>
+            <span class="ent-metric-note">Circulation desk staff</span>
+          </div>
+          <div class="ent-strip-item">
+            <span class="ent-metric-label">Books Available</span>
+            <strong>${esc(k.booksAvailable ?? 0)}</strong>
+            <span class="ent-metric-note">Ready on Floor 01 shelves</span>
+          </div>
+          <div class="ent-strip-item">
+            <span class="ent-metric-label">Pending Reservations</span>
+            <strong>${esc(k.pendingReservations ?? 0)}</strong>
+            <span class="ent-metric-note">Queued or hold-ready</span>
+          </div>
+          <div class="ent-strip-item">
+            <span class="ent-metric-label">Outstanding Fines</span>
+            <strong style="${Number(k.totalOutstandingFines) > 0 ? 'color:var(--ent-warning);' : ''}">₹${Number(k.totalOutstandingFines || 0).toFixed(2)}</strong>
+            <span class="ent-metric-note">Uncollected ledger balance</span>
+          </div>
+        </div>
       </section>
 
-      <div class="ent-grid-2">
-        <section class="ent-card">
-          <header class="ent-card-head">
-            <h3>Catalog Distribution by Subject</h3>
+      <section class="ent-asym-2">
+        <article class="ent-panel">
+          <header class="ent-sec-head">
+            <div>
+              <h2>Collection by Discipline</h2>
+              <p>Title distribution across institutional faculties</p>
+            </div>
             <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" id="admGoReports">Full Reports</button>
           </header>
-          <div class="ent-card-body">
-            ${svgBarChart((data.categoryDistribution || []).map((c) => ({ label: c.category, value: c.count })), { color: '#213a2f' })}
-          </div>
-        </section>
+          ${horizontalDisciplineBars(disciplineItems)}
+        </article>
 
-        <section class="ent-card">
-          <header class="ent-card-head">
-            <h3>Quick Administrative Actions</h3>
-          </header>
-          <div class="ent-card-body" style="display:grid;gap:10px;">
-            <div style="display:flex;flex-wrap:wrap;gap:10px;">
-              <button type="button" class="ent-btn ent-btn-primary" id="admQuickAddStudent">+ Create Student ID</button>
-              <button type="button" class="ent-btn ent-btn-gold" id="admQuickAddBook">+ Add New Book</button>
-              <button type="button" class="ent-btn ent-btn-outline" id="admQuickAddLib">+ Add Librarian</button>
-              <button type="button" class="ent-btn ent-btn-outline" id="admQuickSettings">Policy Settings</button>
+        <article class="ent-panel">
+          <header class="ent-sec-head">
+            <div>
+              <h2>Administrative Shortcuts</h2>
+              <p>Direct institutional actions</p>
             </div>
-            <p style="margin:6px 0 0;color:var(--ent-muted);font-size:.83rem;">Every action writes directly to PostgreSQL with role validation and audit logging.</p>
+          </header>
+          <div class="ent-shortcut-list">
+            <button type="button" class="ent-shortcut-btn" id="admQuickAddStudent">
+              <div>
+                <strong>Create Student ID</strong>
+                <small>Atomic sequence generation (IIST26AI0001)</small>
+              </div>
+              <span class="ent-arrow">&rarr;</span>
+            </button>
+            <button type="button" class="ent-shortcut-btn" id="admQuickAddBook">
+              <div>
+                <strong>Add New Book</strong>
+                <small>Catalog volume, shelf tag, and physical copies</small>
+              </div>
+              <span class="ent-arrow">&rarr;</span>
+            </button>
+            <button type="button" class="ent-shortcut-btn" id="admQuickAddLib">
+              <div>
+                <strong>Add Librarian</strong>
+                <small>Provision circulation desk staff credentials</small>
+              </div>
+              <span class="ent-arrow">&rarr;</span>
+            </button>
+            <button type="button" class="ent-shortcut-btn" id="admQuickSettings">
+              <div>
+                <strong>Policy Settings</strong>
+                <small>Loan window, renewal limits, and fine tariff</small>
+              </div>
+              <span class="ent-arrow">&rarr;</span>
+            </button>
           </div>
-        </section>
-      </div>
+        </article>
+      </section>
 
-      <section class="ent-card">
-        <header class="ent-card-head">
-          <h3>Recent System Audit Activity</h3>
-          <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" id="admAllAudit">View All Logs</button>
-        </header>
-        <div class="ent-card-body">
-          <div class="ent-table-wrap">
-            <table class="ent-table">
-              <thead><tr><th>Timestamp</th><th>Role</th><th>Action</th><th>Entity</th><th>Details</th></tr></thead>
-              <tbody>
-                ${(data.recentActivity || []).map((a) => `
-                  <tr>
-                    <td style="font-family:var(--ent-mono);font-size:.76rem;">${esc(a.createdAt)}</td>
-                    <td>${statusBadge(a.actorRole)}</td>
-                    <td><strong>${esc(a.action)}</strong></td>
-                    <td>${esc(a.entityType)} ${esc(a.entityId)}</td>
-                    <td>${esc(a.details)}</td>
-                  </tr>
-                `).join('') || '<tr><td colspan="5" class="ent-empty">No recent activity.</td></tr>'}
-              </tbody>
-            </table>
+      <section class="ent-panel">
+        <header class="ent-sec-head">
+          <div>
+            <h2>Recent Institutional Activity</h2>
+            <p>Latest entries from the immutable audit ledger</p>
           </div>
+          <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" id="admAllAudit">View All Activity</button>
+        </header>
+        <div class="ent-table-wrap">
+          <table class="ent-table">
+            <thead>
+              <tr>
+                <th>Activity</th>
+                <th>Responsible User</th>
+                <th>Date</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${activityRows.map((a) => `
+                <tr>
+                  <td>
+                    <strong>${esc(a.action)}</strong> · <span style="color:var(--ent-muted);">${esc(a.entityType)} ${esc(a.entityId)}</span>
+                    ${a.details ? `<div style="font-size:.77rem;color:var(--ent-muted);margin-top:2px;">${esc(a.details)}</div>` : ''}
+                  </td>
+                  <td>
+                    <span>${esc(a.actorName || a.actorRole || 'System')}</span>
+                  </td>
+                  <td style="font-family:var(--ent-mono);font-size:.75rem;color:var(--ent-muted);">${esc(a.createdAt)}</td>
+                  <td>${statusBadge(a.actorRole || 'ACTIVE')}</td>
+                </tr>
+              `).join('') || '<tr><td colspan="4" class="ent-empty">No recent institutional activity recorded.</td></tr>'}
+            </tbody>
+          </table>
         </div>
       </section>
     `;
@@ -164,7 +289,7 @@
           <div class="ent-form-grid-2">
             <div class="ent-field"><label>Category</label>
               <select class="ent-select" id="bkCat">
-                ${['CS', 'AI', 'DM', 'SE'].map((c) => `<option value="${c}" ${existing?.categoryCode === c ? 'selected' : ''}>${c}</option>`).join('')}
+                ${['CS', 'AI', 'DM', 'SE'].map((c) => `<option value="${c}" ${existing?.categoryCode === c ? 'selected' : ''}>${c} — ${mapDisciplineLabel(c)}</option>`).join('')}
               </select>
             </div>
             <div class="ent-field"><label>Publisher</label><input class="ent-input" id="bkPub" value="${esc(existing?.publisher || 'IIST Academic Press')}"></div>
@@ -234,24 +359,52 @@
 
   async function renderBooks(ws, user, options = {}) {
     const res = await api.get(`/books?includeArchived=true&q=${encodeURIComponent(options.query || '')}`);
-    const books = res.data || [];
-    ws.innerHTML = `<section class="ent-card"><div class="ent-card-body" id="admBooksTable"></div></section>`;
+    const allBooks = res.data || [];
+    const books = options.category ? allBooks.filter((b) => b.categoryCode === options.category) : allBooks;
+    const [title, kicker, subtitle] = TITLES.books;
+    const catNote = options.category ? `Filtered: ${mapDisciplineLabel(options.category)} (${options.category})` : `${books.length} Catalog Titles`;
+
+    ws.innerHTML = `
+      ${editorialHeader(kicker, title, subtitle, catNote)}
+      <section class="ent-panel">
+        ${options.category ? `<div style="margin-bottom:14px;display:flex;align-items:center;gap:10px;"><span class="ent-role-pill">Discipline: ${esc(mapDisciplineLabel(options.category))}</span><button type="button" class="ent-btn ent-btn-outline ent-btn-sm" id="admClearCatFilter">Show All Disciplines</button></div>` : ''}
+        <div id="admBooksTable"></div>
+      </section>
+    `;
+
+    const clearBtn = document.getElementById('admClearCatFilter');
+    if (clearBtn) {
+      clearBtn.onclick = () => render(user, 'books', { ...options, category: '' });
+    }
+
     mountDataTable(document.getElementById('admBooksTable'), {
       rows: books,
       searchPlaceholder: 'Search by title, author, ISBN, shelf…',
       filters: [
-        { key: 'categoryCode', label: 'Category', options: [{ value: 'CS', label: 'Computer Science (CS)' }, { value: 'AI', label: 'AI & ML (AI)' }, { value: 'DM', label: 'Data & Math (DM)' }, { value: 'SE', label: 'Software Eng (SE)' }] },
+        {
+          key: 'categoryCode',
+          label: 'Discipline',
+          options: [
+            { value: 'CS', label: 'Computer Science (CS)' },
+            { value: 'AI', label: 'Artificial Intelligence (AI)' },
+            { value: 'DM', label: 'Data Management (DM)' },
+            { value: 'SE', label: 'Software Engineering (SE)' },
+          ],
+        },
       ],
       toolbarRightHtml: `<button type="button" class="ent-btn ent-btn-primary" id="admAddBookBtn">+ Add Book</button>`,
       columns: [
         { key: 'title', label: 'Title & Author', render: (r) => `<strong>${esc(r.title)}</strong><div style="font-size:.76rem;color:var(--ent-muted);">${esc(r.authorNames)}</div>` },
         { key: 'isbn', label: 'ISBN', render: (r) => `<code>${esc(r.isbn)}</code>` },
-        { key: 'categoryCode', label: 'Category', render: (r) => statusBadge(r.categoryCode) },
+        { key: 'categoryCode', label: 'Discipline', render: (r) => statusBadge(r.categoryCode) },
         { key: 'availableCopies', label: 'Availability', render: (r) => `${r.availableCopies} / ${r.totalCopies} avail.` },
         { key: 'primaryShelf', label: 'Shelf' },
         { key: 'archived', label: 'Status', render: (r) => statusBadge(r.archived ? 'INACTIVE' : 'ACTIVE') },
         {
-          key: 'id', label: 'Actions', sortable: false, render: (r) => `
+          key: 'id',
+          label: 'Actions',
+          sortable: false,
+          render: (r) => `
             <div style="display:flex;gap:6px;">
               <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-edit-book="${esc(r.id)}">Edit</button>
               ${r.archived ? '' : `<button type="button" class="ent-btn ent-btn-danger ent-btn-sm" data-arch-book="${esc(r.id)}">Archive</button>`}
@@ -260,9 +413,9 @@
         },
       ],
       onRowAction(el) {
-        el.querySelector('#admAddBookBtn').onclick = () => openBookModal(null, () => renderBooks(ws, user));
+        el.querySelector('#admAddBookBtn').onclick = () => openBookModal(null, () => renderBooks(ws, user, options));
         el.querySelectorAll('[data-edit-book]').forEach((b) => {
-          b.onclick = () => openBookModal(books.find((x) => x.id === b.dataset.editBook), () => renderBooks(ws, user));
+          b.onclick = () => openBookModal(books.find((x) => x.id === b.dataset.editBook), () => renderBooks(ws, user, options));
         });
         el.querySelectorAll('[data-arch-book]').forEach((b) => {
           b.onclick = async () => {
@@ -271,13 +424,122 @@
             try {
               await api.del(`/admin/books/${b.dataset.archBook}`);
               toast('Book archived.');
-              renderBooks(ws, user);
+              renderBooks(ws, user, options);
             } catch (err) {
               toast(err.message, 'error');
             }
           };
         });
       },
+    });
+  }
+
+  async function renderCategories(ws, user, options = {}) {
+    const res = await api.get('/books?includeArchived=true');
+    const books = res.data || [];
+    const [title, kicker, subtitle] = TITLES.categories;
+
+    const groups = new Map();
+    ['CS', 'AI', 'DM', 'SE'].forEach((code) => {
+      groups.set(code, { code, name: mapDisciplineLabel(code), activeTitles: 0, archivedTitles: 0, totalCopies: 0, availableCopies: 0, shelves: new Set() });
+    });
+
+    books.forEach((b) => {
+      const code = String(b.categoryCode || 'OT').toUpperCase();
+      if (!groups.has(code)) {
+        groups.set(code, { code, name: mapDisciplineLabel(code), activeTitles: 0, archivedTitles: 0, totalCopies: 0, availableCopies: 0, shelves: new Set() });
+      }
+      const g = groups.get(code);
+      if (b.archived) g.archivedTitles += 1;
+      else g.activeTitles += 1;
+      g.totalCopies += Number(b.totalCopies || 0);
+      g.availableCopies += Number(b.availableCopies || 0);
+      if (b.primaryShelf) g.shelves.add(b.primaryShelf);
+    });
+
+    const list = Array.from(groups.values());
+    const totalActive = list.reduce((s, g) => s + g.activeTitles, 0);
+    const totalPhysical = list.reduce((s, g) => s + g.totalCopies, 0);
+    const totalAvail = list.reduce((s, g) => s + g.availableCopies, 0);
+
+    ws.innerHTML = `
+      ${editorialHeader(kicker, title, subtitle, `${list.length} Disciplines`)}
+
+      <section class="ent-typographic-row">
+        <div class="ent-metric-col">
+          <span class="ent-metric-label">Disciplines</span>
+          <div class="ent-metric-col-num" data-tone="forest">${list.length}</div>
+          <span class="ent-metric-note">Active academic faculties</span>
+        </div>
+        <div class="ent-metric-col">
+          <span class="ent-metric-label">Active Titles</span>
+          <div class="ent-metric-col-num">${totalActive}</div>
+          <span class="ent-metric-note">Circulating catalog volumes</span>
+        </div>
+        <div class="ent-metric-col">
+          <span class="ent-metric-label">Physical Holdings</span>
+          <div class="ent-metric-col-num">${totalPhysical}</div>
+          <span class="ent-metric-note">Total accessioned copies</span>
+        </div>
+        <div class="ent-metric-col">
+          <span class="ent-metric-label">On-Shelf Ready</span>
+          <div class="ent-metric-col-num" data-tone="forest">${totalAvail}</div>
+          <span class="ent-metric-note">Available for immediate issue</span>
+        </div>
+      </section>
+
+      <section class="ent-asym-2">
+        <article class="ent-panel">
+          <header class="ent-sec-head">
+            <div>
+              <h2>Discipline Holdings Registry</h2>
+              <p>Click any discipline to inspect its volumes in Book Management</p>
+            </div>
+            <button type="button" class="ent-btn ent-btn-primary ent-btn-sm" id="catAddBookBtn">+ Add Title</button>
+          </header>
+          <div class="ent-table-wrap">
+            <table class="ent-table">
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Discipline Name</th>
+                  <th>Titles (Active / Arch.)</th>
+                  <th>Physical Copies</th>
+                  <th>Primary Shelves</th>
+                  <th>Inspect</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${list.map((g) => `
+                  <tr>
+                    <td>${statusBadge(g.code)}</td>
+                    <td><strong>${esc(g.name)}</strong></td>
+                    <td>${g.activeTitles} active · ${g.archivedTitles} archived</td>
+                    <td>${g.availableCopies} / ${g.totalCopies} avail.</td>
+                    <td style="font-family:var(--ent-mono);font-size:.76rem;color:var(--ent-muted);">${esc(Array.from(g.shelves).slice(0, 3).join(', ') || 'Floor 01')}</td>
+                    <td><button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-open-cat="${esc(g.code)}">View Books</button></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="ent-panel">
+          <header class="ent-sec-head">
+            <div>
+              <h2>Proportion by Subject</h2>
+              <p>Active volumes per faculty</p>
+            </div>
+          </header>
+          ${horizontalDisciplineBars(list.map((g) => ({ label: g.name, count: g.activeTitles })))}
+        </article>
+      </section>
+    `;
+
+    document.getElementById('catAddBookBtn').onclick = () => openBookModal(null, () => renderCategories(ws, user, options));
+    ws.querySelectorAll('[data-open-cat]').forEach((btn) => {
+      btn.onclick = () => render(user, 'books', { ...options, category: btn.dataset.openCat });
     });
   }
 
@@ -370,9 +632,9 @@
                     <div><dt style="font-size:.74rem;color:var(--ent-muted);">Student ID</dt><dd style="margin:2px 0;font-family:var(--ent-mono);font-weight:700;">${esc(d.studentId)}</dd></div>
                     <div><dt style="font-size:.74rem;color:var(--ent-muted);">Full Name</dt><dd style="margin:2px 0;font-weight:600;">${esc(d.fullName)}</dd></div>
                     <div><dt style="font-size:.74rem;color:var(--ent-muted);">Email</dt><dd style="margin:2px 0;">${esc(d.email)}</dd></div>
-                    <div><dt style="font-size:.74rem;color:var(--ent-muted);">One-Time Temporary Password</dt><dd style="margin:2px 0;font-family:var(--ent-mono);font-weight:700;color:var(--ent-danger);">${esc(d.temporaryPassword)}</dd></div>
+                    <div><dt style="font-size:.74rem;color:var(--ent-muted);">One-Time Temporary Password</dt><dd style="margin:2px 0;font-family:var(--ent-mono);font-weight:700;color:var(--ent-error);">${esc(d.temporaryPassword)}</dd></div>
                   </dl>
-                  <p style="margin:0;font-size:.8rem;color:var(--ent-muted);">Share these credentials securely. The permanent table never stores or displays plaintext passwords.</p>
+                  <p style="margin:0;font-size:.8rem;color:var(--ent-muted);">Share these credentials securely. The permanent ledger never stores or displays plaintext passwords.</p>
                 `,
                 footerHtml: '<button type="button" class="ent-btn ent-btn-primary" id="stDoneAck">Done</button>',
                 onMount(ack) { ack.querySelector('#stDoneAck').onclick = () => { closeModal(); onDone(); }; },
@@ -389,7 +651,11 @@
   async function renderStudents(ws, user) {
     const res = await api.get('/admin/students');
     const students = res.data || [];
-    ws.innerHTML = `<section class="ent-card"><div class="ent-card-body" id="admStudentsTable"></div></section>`;
+    const [title, kicker, subtitle] = TITLES.students;
+    ws.innerHTML = `
+      ${editorialHeader(kicker, title, subtitle, `${students.length} Enrolled Scholars`)}
+      <section class="ent-panel"><div id="admStudentsTable"></div></section>
+    `;
     mountDataTable(document.getElementById('admStudentsTable'), {
       rows: students,
       searchPlaceholder: 'Search Student ID, name, email, admission #…',
@@ -408,7 +674,10 @@
         { key: 'activeLoans', label: 'Loans / Fines', render: (r) => `${r.activeLoans} active · ₹${Number(r.outstandingFines).toFixed(0)}` },
         { key: 'accountStatus', label: 'Status', render: (r) => statusBadge(r.accountStatus) },
         {
-          key: 'id', label: 'Actions', sortable: false, render: (r) => `
+          key: 'id',
+          label: 'Actions',
+          sortable: false,
+          render: (r) => `
             <div style="display:flex;gap:5px;flex-wrap:wrap;">
               <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-edit-st="${esc(r.id)}">Edit</button>
               <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-hist-st="${esc(r.id)}">History</button>
@@ -442,7 +711,7 @@
             const r = await api.post(`/admin/students/${b.dataset.pwSt}/reset-password`);
             openModal({
               title: 'Temporary Password Issued',
-              bodyHtml: `<p>Student ID: <strong>${esc(r.data.studentId)}</strong></p><p>New One-Time Password: <code style="font-weight:700;color:var(--ent-danger);">${esc(r.data.temporaryPassword)}</code></p>`,
+              bodyHtml: `<p>Student ID: <strong>${esc(r.data.studentId)}</strong></p><p>New One-Time Password: <code style="font-weight:700;color:var(--ent-error);">${esc(r.data.temporaryPassword)}</code></p>`,
               footerHtml: '<button type="button" class="ent-btn ent-btn-primary" id="pwAck">Close</button>',
               onMount(bd) { bd.querySelector('#pwAck').onclick = closeModal; },
             });
@@ -511,7 +780,7 @@
               closeModal();
               openModal({
                 title: 'Librarian Account Created',
-                bodyHtml: `<p>Librarian ID: <strong>${esc(res.data.librarianId)}</strong></p><p>Temporary Password: <code style="color:var(--ent-danger);font-weight:700;">${esc(res.data.temporaryPassword)}</code></p>`,
+                bodyHtml: `<p>Librarian ID: <strong>${esc(res.data.librarianId)}</strong></p><p>Temporary Password: <code style="color:var(--ent-error);font-weight:700;">${esc(res.data.temporaryPassword)}</code></p>`,
                 footerHtml: '<button type="button" class="ent-btn ent-btn-primary" id="libAck">Done</button>',
                 onMount(ack) { ack.querySelector('#libAck').onclick = () => { closeModal(); onDone(); }; },
               });
@@ -527,7 +796,11 @@
   async function renderLibrarians(ws, user) {
     const res = await api.get('/admin/librarians');
     const libs = res.data || [];
-    ws.innerHTML = `<section class="ent-card"><div class="ent-card-body" id="admLibTable"></div></section>`;
+    const [title, kicker, subtitle] = TITLES.librarians;
+    ws.innerHTML = `
+      ${editorialHeader(kicker, title, subtitle, `${libs.length} Staff Members`)}
+      <section class="ent-panel"><div id="admLibTable"></div></section>
+    `;
     mountDataTable(document.getElementById('admLibTable'), {
       rows: libs,
       searchPlaceholder: 'Search Librarian ID, name, wing…',
@@ -539,7 +812,10 @@
         { key: 'issuesProcessed', label: 'Activity', render: (r) => `${r.issuesProcessed} issues · ${r.returnsProcessed} returns` },
         { key: 'accountStatus', label: 'Status', render: (r) => statusBadge(r.accountStatus) },
         {
-          key: 'id', label: 'Actions', sortable: false, render: (r) => `
+          key: 'id',
+          label: 'Actions',
+          sortable: false,
+          render: (r) => `
             <div style="display:flex;gap:5px;flex-wrap:wrap;">
               <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-edit-lib="${esc(r.id)}">Edit</button>
               <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-pw-lib="${esc(r.id)}">Reset PW</button>
@@ -567,7 +843,7 @@
             const r = await api.post(`/admin/librarians/${b.dataset.pwLib}/reset-password`);
             openModal({
               title: 'Librarian Temporary Password',
-              bodyHtml: `<p>ID: <strong>${esc(r.data.librarianId)}</strong></p><p>Temporary Password: <code style="color:var(--ent-danger);font-weight:700;">${esc(r.data.temporaryPassword)}</code></p>`,
+              bodyHtml: `<p>ID: <strong>${esc(r.data.librarianId)}</strong></p><p>Temporary Password: <code style="color:var(--ent-error);font-weight:700;">${esc(r.data.temporaryPassword)}</code></p>`,
               footerHtml: '<button type="button" class="ent-btn ent-btn-primary" id="lpwAck">Close</button>',
               onMount(bd) { bd.querySelector('#lpwAck').onclick = closeModal; },
             });
@@ -578,16 +854,15 @@
   }
 
   async function renderCirculation(ws, user) {
-    // Reuse Librarian circulation engine with Admin permissions
-    return window.entLibrarian.renderCirculationModule(ws, user, () => renderCirculation(ws, user));
+    return window.entLibrarian.renderCirculationModule(ws, user, () => renderCirculation(ws, user), TITLES.circulation);
   }
 
   async function renderReservations(ws, user) {
-    return window.entLibrarian.renderReservationsModule(ws, user, () => renderReservations(ws, user));
+    return window.entLibrarian.renderReservationsModule(ws, user, () => renderReservations(ws, user), TITLES.reservations);
   }
 
   async function renderFines(ws, user) {
-    return window.entLibrarian.renderFinesModule(ws, user, () => renderFines(ws, user));
+    return window.entLibrarian.renderFinesModule(ws, user, () => renderFines(ws, user), TITLES.fines);
   }
 
   async function renderReports(ws) {
@@ -596,47 +871,89 @@
     const loans = loansRes.data || [];
     const overdue = loans.filter((l) => l.status === 'OVERDUE' || l.overdueDays > 0);
     const issued = loans.filter((l) => l.status === 'ACTIVE' || l.status === 'OVERDUE');
+    const [title, kicker, subtitle] = TITLES.reports;
+
+    const popularItems = (r.popularBooks || []).slice(0, 6).map((b) => ({
+      label: b.title,
+      count: Number(b.issueCount || 0),
+    }));
 
     ws.innerHTML = `
-      <div class="ent-grid-2">
-        <section class="ent-card">
-          <header class="ent-card-head"><h3>Popular Books (Total Issues)</h3></header>
-          <div class="ent-card-body">
-            ${svgBarChart((r.popularBooks || []).slice(0, 6).map((b) => ({ label: b.title.split(' ')[0], value: b.issueCount })), { color: '#b6914f' })}
-          </div>
-        </section>
-        <section class="ent-card">
-          <header class="ent-card-head"><h3>Fine Collection Summary</h3></header>
-          <div class="ent-card-body">
-            <div class="ent-kpi-grid" style="grid-template-columns:repeat(2,1fr);">
-              ${statCard('Assessed', '₹' + r.fineSummary.assessed)}
-              ${statCard('Collected', '₹' + r.fineSummary.collected, '', 'var(--ent-success)')}
-              ${statCard('Waived', '₹' + r.fineSummary.waived)}
-              ${statCard('Outstanding', '₹' + r.fineSummary.outstanding, '', 'var(--ent-danger)')}
-            </div>
-          </div>
-        </section>
-      </div>
+      ${editorialHeader(kicker, title, subtitle, 'Institutional Reports')}
 
-      <section class="ent-card">
-        <header class="ent-card-head">
-          <h3>Exportable Operational Reports</h3>
-          <div class="ent-toolbar-group">
-            <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" id="repPrintPdf">Print / Save PDF</button>
-            <button type="button" class="ent-btn ent-btn-primary ent-btn-sm" id="repExportInv">Export Inventory CSV</button>
-            <button type="button" class="ent-btn ent-btn-gold ent-btn-sm" id="repExportOverdue">Export Overdue CSV</button>
+      <section class="ent-typographic-row">
+        <div class="ent-metric-col">
+          <span class="ent-metric-label">Fines Assessed</span>
+          <div class="ent-metric-col-num">₹${Number(r.fineSummary.assessed || 0).toFixed(2)}</div>
+          <span class="ent-metric-note">Total historical assessments</span>
+        </div>
+        <div class="ent-metric-col">
+          <span class="ent-metric-label">Collected</span>
+          <div class="ent-metric-col-num" data-tone="forest">₹${Number(r.fineSummary.collected || 0).toFixed(2)}</div>
+          <span class="ent-metric-note">Settled at desk</span>
+        </div>
+        <div class="ent-metric-col">
+          <span class="ent-metric-label">Waived</span>
+          <div class="ent-metric-col-num">₹${Number(r.fineSummary.waived || 0).toFixed(2)}</div>
+          <span class="ent-metric-note">Academic waivers</span>
+        </div>
+        <div class="ent-metric-col">
+          <span class="ent-metric-label">Outstanding</span>
+          <div class="ent-metric-col-num" data-tone="${Number(r.fineSummary.outstanding) > 0 ? 'error' : 'forest'}">₹${Number(r.fineSummary.outstanding || 0).toFixed(2)}</div>
+          <span class="ent-metric-note">Uncollected ledger balance</span>
+        </div>
+      </section>
+
+      <section class="ent-asym-2">
+        <article class="ent-panel">
+          <header class="ent-sec-head">
+            <div>
+              <h2>Most Circulated Volumes</h2>
+              <p>Cumulative issues from the physical catalog</p>
+            </div>
+          </header>
+          ${horizontalDisciplineBars(popularItems)}
+        </article>
+
+        <article class="ent-panel">
+          <header class="ent-sec-head">
+            <div>
+              <h2>Export &amp; Print</h2>
+              <p>Download institutional ledgers</p>
+            </div>
+          </header>
+          <div class="ent-shortcut-list">
+            <button type="button" class="ent-shortcut-btn" id="repPrintPdf">
+              <div><strong>Print / Save PDF</strong><small>Editorial print layout without navigation chrome</small></div>
+              <span class="ent-arrow">&rarr;</span>
+            </button>
+            <button type="button" class="ent-shortcut-btn" id="repExportInv">
+              <div><strong>Export Inventory CSV</strong><small>${r.inventory.length} titles with shelf &amp; availability counts</small></div>
+              <span class="ent-arrow">&rarr;</span>
+            </button>
+            <button type="button" class="ent-shortcut-btn" id="repExportOverdue">
+              <div><strong>Export Overdue CSV</strong><small>${overdue.length} active overdue records</small></div>
+              <span class="ent-arrow">&rarr;</span>
+            </button>
           </div>
-        </header>
-        <div class="ent-card-body">
-          <div class="ent-toolbar-group" style="margin-bottom:12px;">
+        </article>
+      </section>
+
+      <section class="ent-panel">
+        <header class="ent-sec-head">
+          <div>
+            <h2>Operational Datasets</h2>
+            <p>Inspect and filter live institutional tables</p>
+          </div>
+          <div class="ent-toolbar-group">
             <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-rep-tab="inventory">Book Inventory (${r.inventory.length})</button>
             <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-rep-tab="students">Student Activity (${r.studentActivity.length})</button>
             <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-rep-tab="issued">Issued Books (${issued.length})</button>
             <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-rep-tab="overdue">Overdue Books (${overdue.length})</button>
             <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-rep-tab="monthly">Monthly Circulation (${r.monthlyCirculation.length})</button>
           </div>
-          <div id="repTableMount"></div>
-        </div>
+        </header>
+        <div id="repTableMount"></div>
       </section>
     `;
 
@@ -654,11 +971,14 @@
 
     const mount = document.getElementById('repTableMount');
     function showTab(tab) {
+      ws.querySelectorAll('[data-rep-tab]').forEach((b) => {
+        b.className = b.dataset.repTab === tab ? 'ent-btn ent-btn-primary ent-btn-sm' : 'ent-btn ent-btn-outline ent-btn-sm';
+      });
       if (tab === 'inventory') {
         mountDataTable(mount, {
           rows: r.inventory,
           columns: [
-            { key: 'title', label: 'Title' }, { key: 'isbn', label: 'ISBN' }, { key: 'category', label: 'Category' },
+            { key: 'title', label: 'Title' }, { key: 'isbn', label: 'ISBN' }, { key: 'category', label: 'Discipline' },
             { key: 'shelf', label: 'Shelf' }, { key: 'availableCopies', label: 'Available' }, { key: 'totalCopies', label: 'Total' },
           ],
         });
@@ -704,29 +1024,37 @@
   async function renderNotifications(ws) {
     const res = await api.get('/notifications');
     const list = res.data || [];
+    const [title, kicker, subtitle] = TITLES.notifications;
     ws.innerHTML = `
-      <div class="ent-grid-2">
-        <section class="ent-card">
-          <header class="ent-card-head"><h3>Send Campus Notification</h3></header>
-          <div class="ent-card-body">
-            <form class="ent-form" id="admNotifForm">
-              <div class="ent-field"><label>Target Audience</label>
-                <select class="ent-select" id="notifTarget">
-                  <option value="ALL">All Active Users</option>
-                  <option value="STUDENT">Students Only</option>
-                  <option value="LIBRARIAN">Librarians Only</option>
-                </select>
-              </div>
-              <div class="ent-field"><label>Title *</label><input class="ent-input" id="notifTitle" required placeholder="e.g. Extended Exam Reading Hours"></div>
-              <div class="ent-field"><label>Message *</label><textarea class="ent-textarea" id="notifMsg" required></textarea></div>
-              <div><button type="submit" class="ent-btn ent-btn-primary">Send Notification</button></div>
-            </form>
-          </div>
+      ${editorialHeader(kicker, title, subtitle, `${list.length} Dispatches`)}
+      <div class="ent-asym-2">
+        <section class="ent-panel">
+          <header class="ent-sec-head"><div><h2>Compose Announcement</h2><p>Send campus-wide or role-targeted notice</p></div></header>
+          <form class="ent-form" id="admNotifForm">
+            <div class="ent-field"><label>Target Audience</label>
+              <select class="ent-select" id="notifTarget">
+                <option value="ALL">All Active Users</option>
+                <option value="STUDENT">Students Only</option>
+                <option value="LIBRARIAN">Librarians Only</option>
+              </select>
+            </div>
+            <div class="ent-field"><label>Headline *</label><input class="ent-input" id="notifTitle" required placeholder="e.g. Extended Exam Reading Hours"></div>
+            <div class="ent-field"><label>Message *</label><textarea class="ent-textarea" id="notifMsg" required></textarea></div>
+            <div><button type="submit" class="ent-btn ent-btn-primary">Send Notification</button></div>
+          </form>
         </section>
-        <section class="ent-card">
-          <header class="ent-card-head"><h3>Your Inbox (${list.length})</h3></header>
-          <div class="ent-card-body" style="display:grid;gap:10px;max-height:420px;overflow-y:auto;">
-            ${list.map((n) => `<div style="padding:10px;border:1px solid var(--ent-border);border-radius:6px;"><strong>${esc(n.title)}</strong> <small style="color:var(--ent-muted);">· ${esc(n.createdAt)}</small><p style="margin:4px 0 0;font-size:.83rem;color:var(--ent-muted);">${esc(n.message)}</p></div>`).join('') || '<div class="ent-empty">No notifications.</div>'}
+        <section class="ent-panel">
+          <header class="ent-sec-head"><div><h2>Inbox Archive (${list.length})</h2><p>Recent institutional notices</p></div></header>
+          <div style="display:grid;gap:12px;max-height:440px;overflow-y:auto;">
+            ${list.map((n) => `
+              <div style="padding:12px 14px;border-left:2px solid ${n.isRead ? 'var(--ent-border)' : 'var(--ent-gold)'};background:var(--ent-bg-soft);">
+                <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;">
+                  <strong>${esc(n.title)}</strong>
+                  <small style="font-family:var(--ent-mono);font-size:.7rem;color:var(--ent-muted);">${esc(n.createdAt)}</small>
+                </div>
+                <p style="margin:5px 0 0;font-size:.83rem;color:var(--ent-muted);">${esc(n.message)}</p>
+              </div>
+            `).join('') || '<div class="ent-empty">No notifications recorded.</div>'}
           </div>
         </section>
       </div>
@@ -741,6 +1069,7 @@
         });
         toast(`Delivered notification to ${r.data.sentCount} users.`);
         e.target.reset();
+        renderNotifications(ws);
       } catch (err) {
         toast(err.message, 'error');
       }
@@ -750,30 +1079,30 @@
   async function renderSettings(ws) {
     const res = await api.get('/admin/settings');
     const s = res.data;
+    const [title, kicker, subtitle] = TITLES.settings;
     ws.innerHTML = `
-      <section class="ent-card" style="max-width:720px;">
-        <header class="ent-card-head"><h3>Institutional Policy &amp; System Settings</h3></header>
-        <div class="ent-card-body">
-          <form class="ent-form" id="admSettingsForm">
-            <div class="ent-form-grid-2">
-              <div class="ent-field"><label>Institution Name</label><input class="ent-input" id="setName" value="${esc(s.collegeName)}"></div>
-              <div class="ent-field"><label>Library Code</label><input class="ent-input" id="setCode" value="${esc(s.collegeCode)}"></div>
-            </div>
-            <div class="ent-form-grid-2">
-              <div class="ent-field"><label>Standard Loan Period (Days)</label><input type="number" class="ent-input" id="setLoanDays" min="1" value="${esc(s.loanPeriodDays)}"></div>
-              <div class="ent-field"><label>Max Active Loans Per Student</label><input type="number" class="ent-input" id="setMaxLoans" min="1" value="${esc(s.maxActiveLoans)}"></div>
-            </div>
-            <div class="ent-form-grid-2">
-              <div class="ent-field"><label>Overdue Fine Per Day (₹)</label><input type="number" step="0.5" class="ent-input" id="setFine" min="0" value="${esc(s.finePerDay)}"></div>
-              <div class="ent-field"><label>Max Renewals Allowed</label><input type="number" class="ent-input" id="setMaxRen" min="0" value="${esc(s.maxRenewals)}"></div>
-            </div>
-            <div class="ent-form-grid-2">
-              <div class="ent-field"><label>Renewal Extension (Days)</label><input type="number" class="ent-input" id="setRenDays" min="1" value="${esc(s.renewalDays)}"></div>
-              <div class="ent-field"><label>Max Reservations Per Student</label><input type="number" class="ent-input" id="setMaxRes" min="1" value="${esc(s.maxReservations)}"></div>
-            </div>
-            <div><button type="submit" class="ent-btn ent-btn-primary">Save Settings to PostgreSQL</button></div>
-          </form>
-        </div>
+      ${editorialHeader(kicker, title, subtitle, s.collegeCode || 'IIST')}
+      <section class="ent-panel" style="max-width:780px;">
+        <header class="ent-sec-head"><div><h2>Institutional Borrowing Policy</h2><p>Changes apply immediately across circulation desks and scholar accounts</p></div></header>
+        <form class="ent-form" id="admSettingsForm">
+          <div class="ent-form-grid-2">
+            <div class="ent-field"><label>Institution Name</label><input class="ent-input" id="setName" value="${esc(s.collegeName)}"></div>
+            <div class="ent-field"><label>Library Code</label><input class="ent-input" id="setCode" value="${esc(s.collegeCode)}"></div>
+          </div>
+          <div class="ent-form-grid-2">
+            <div class="ent-field"><label>Standard Loan Period (Days)</label><input type="number" class="ent-input" id="setLoanDays" min="1" value="${esc(s.loanPeriodDays)}"></div>
+            <div class="ent-field"><label>Max Active Loans Per Student</label><input type="number" class="ent-input" id="setMaxLoans" min="1" value="${esc(s.maxActiveLoans)}"></div>
+          </div>
+          <div class="ent-form-grid-2">
+            <div class="ent-field"><label>Overdue Fine Per Day (₹)</label><input type="number" step="0.5" class="ent-input" id="setFine" min="0" value="${esc(s.finePerDay)}"></div>
+            <div class="ent-field"><label>Max Renewals Allowed</label><input type="number" class="ent-input" id="setMaxRen" min="0" value="${esc(s.maxRenewals)}"></div>
+          </div>
+          <div class="ent-form-grid-2">
+            <div class="ent-field"><label>Renewal Extension (Days)</label><input type="number" class="ent-input" id="setRenDays" min="1" value="${esc(s.renewalDays)}"></div>
+            <div class="ent-field"><label>Max Reservations Per Student</label><input type="number" class="ent-input" id="setMaxRes" min="1" value="${esc(s.maxReservations)}"></div>
+          </div>
+          <div><button type="submit" class="ent-btn ent-btn-primary">Save Settings to PostgreSQL</button></div>
+        </form>
       </section>
     `;
     document.getElementById('admSettingsForm').onsubmit = async (e) => {
@@ -798,9 +1127,14 @@
 
   async function renderAudit(ws) {
     const res = await api.get('/admin/audit-logs');
-    ws.innerHTML = `<section class="ent-card"><div class="ent-card-body" id="admAuditTable"></div></section>`;
+    const rows = res.data || [];
+    const [title, kicker, subtitle] = TITLES.audit;
+    ws.innerHTML = `
+      ${editorialHeader(kicker, title, subtitle, `${rows.length} Audit Entries`)}
+      <section class="ent-panel"><div id="admAuditTable"></div></section>
+    `;
     mountDataTable(document.getElementById('admAuditTable'), {
-      rows: res.data || [],
+      rows,
       pageSize: 12,
       searchPlaceholder: 'Search action, actor, entity, details…',
       columns: [
