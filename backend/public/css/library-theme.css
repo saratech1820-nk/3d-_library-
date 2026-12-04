@@ -47,11 +47,16 @@ body:has(dialog[open]) { overflow: hidden; }
 .lp-brand strong, .lp-footer strong { display: block; font: 400 1.88rem/.83 var(--lp-display); letter-spacing: -.025em; }
 .lp-brand small { display: block; color: var(--lp-muted); font-size: .72rem; margin-top: 4px; white-space: nowrap; }
 .lp-nav-links { display: flex; gap: clamp(20px, 4vw, 55px); align-items: center; white-space: nowrap; }
-.lp-nav-links a { position: relative; padding: 9px 2px; color: var(--lp-muted); font-size: .94rem; }
-.lp-nav-links a:hover, .lp-nav-links a[aria-current] { color: var(--lp-ink); }
+.lp-nav-links a,
+.lp-nav-btn { position: relative; padding: 9px 2px; border: 0; background: transparent; color: var(--lp-muted); font-size: .94rem; cursor: pointer; }
+.lp-nav-links a:hover,
+.lp-nav-links a[aria-current],
+.lp-nav-btn:hover { color: var(--lp-ink); }
 .lp-nav-links a[aria-current]::after { position: absolute; content: ""; width: 4px; height: 4px; border-radius: 50%; left: calc(50% - 2px); bottom: 1px; background: var(--lp-brass); }
-.lp-workspace-link { display: inline-flex; align-items: center; gap: 8px; justify-self: end; padding: 8px 12px; border: 1px solid var(--lp-line); border-radius: 3px; font-size: .875rem; white-space: nowrap; }
-.lp-workspace-link:hover { background: #e9e4d5; border-color: #cbbda0; }
+.lp-workspace-link { display: inline-flex; align-items: center; gap: 8px; justify-self: end; padding: 8px 14px; border: 1px solid #19352B; border-radius: 3px; background: #19352B; color: #F8F5ED; font-size: .875rem; font-weight: 500; white-space: nowrap; transition: background-color .16s ease, border-color .16s ease; }
+.lp-workspace-link:hover { background: #29483B; border-color: #B79A5B; color: #FFFEFA; }
+.lp-header-login-btn { background: #B79A5B !important; color: #19352B !important; border-color: #B79A5B !important; font-weight: 600 !important; padding: 6px 14px !important; border-radius: 6px !important; }
+.lp-header-login-btn:hover { background: #C8AD6E !important; }
 .lp-person-icon { display: block; position: relative; width: 13px; height: 7px; margin-top: 7px; border: 1px solid currentColor; border-bottom: 0; border-radius: 8px 8px 0 0; }
 .lp-person-icon::before { position: absolute; content: ""; left: 2.5px; top: -8px; width: 6px; height: 6px; border: 1px solid currentColor; border-radius: 50%; }
 

@@ -1,22 +1,12 @@
 // LibraryPro application controller
 // Authoritative C++ Backend REST Integration
 
-let currentRole = 'ADMIN';
-let currentView = '';
-let activeUser = {
-  name: 'Administrator',
-  role: 'ADMIN',
-  avatar: 'AD',
-  title: 'System Administrator'
-};
-
 // API Base
 const API = '/api/v1';
 
 document.addEventListener('DOMContentLoaded', () => {
   initNavigation();
   initSidebarToggle();
-  initRoleSwitcher();
   initGlobalSearch();
   syncViewFromLocation();
   window.addEventListener('hashchange', syncViewFromLocation);
@@ -88,38 +78,7 @@ function initSidebarToggle() {
   });
 }
 
-function initRoleSwitcher() {
-  document.querySelectorAll('.role-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('.role-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      const role = btn.getAttribute('data-role');
-      switchRole(role);
-    });
-  });
-}
-
-function switchRole(role) {
-  currentRole = role;
-  const avatar = document.getElementById('userAvatar');
-  const name = document.getElementById('userName');
-  const label = document.getElementById('userRoleLabel');
-
-  if (role === 'ADMIN') {
-    activeUser = { name: 'Administrator', role: 'ADMIN', avatar: 'AD', title: 'System Administrator' };
-  } else if (role === 'LIBRARIAN') {
-    activeUser = { name: 'Dr. Meera Sen', role: 'LIBRARIAN', avatar: 'MS', title: 'Chief Librarian' };
-  } else {
-    activeUser = { name: 'Aarav Sharma', role: 'MEMBER', avatar: 'AS', title: 'UG Student (CS-2023-042)' };
-  }
-
-  if (avatar) avatar.textContent = activeUser.avatar;
-  if (name) name.textContent = activeUser.name;
-  if (label) label.textContent = activeUser.title;
-
-  showToast(`Switched active profile to ${activeUser.name} (${activeUser.role})`);
-  loadView(currentView);
-}
+let currentView = '';
 
 function initGlobalSearch() {
   const search = document.getElementById('globalSearchInput');

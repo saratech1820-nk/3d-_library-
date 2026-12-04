@@ -18,7 +18,7 @@
   <section id="libraryIntro" class="lp-intro" hidden aria-labelledby="libraryIntroTitle">
     <div class="lp-intro-scene" id="libraryIntroScene">
       <header class="lp-intro-heading">
-        <div class="lp-intro-utility"><span>IIST CENTRAL LIBRARY</span><a href="#dashboard" id="libraryIntroSkip">[ Dashboard ]</a></div>
+        <div class="lp-intro-utility"><span>IIST CENTRAL LIBRARY</span><a href="/login" id="libraryIntroSkip">Login</a></div>
         <div class="lp-intro-banner"><h1 id="libraryIntroTitle">LibraryPro</h1><span>Academic Collection</span></div>
         <div class="lp-intro-title-mask" id="libraryIntroTitleMask">
           <div class="lp-intro-titles" id="libraryIntroTitles" role="group" aria-label="Choose a book"></div>
@@ -46,11 +46,11 @@
         <span><strong>LibraryPro</strong><small>University Library</small></span>
       </a>
       <nav class="lp-nav-links" aria-label="Library navigation">
-        <a id="libraryHomeLink" href="#home" aria-current="page">Home</a>
-        <a id="libraryCollectionLink" href="#collection">Collection</a>
-        <a href="#inventory">Floor map</a>
+        <a id="libraryHomeLink" href="#home" aria-current="page">Library Home</a>
+        <a id="libraryReplayLink" href="#intro">Replay Opening</a>
+        <button type="button" class="lp-nav-btn" data-library-tour>Library Tour</button>
       </nav>
-      <a href="#dashboard" class="lp-workspace-link"><span class="lp-person-icon" aria-hidden="true"></span> Staff workspace</a>
+      <a href="/login" class="lp-workspace-link lp-login-cta"><span class="lp-person-icon" aria-hidden="true"></span> Login</a>
     </header>
 
     <main class="lp-frame" id="home-main" tabindex="-1">
@@ -129,10 +129,10 @@
           <a class="lp-text-link" href="#inventory">View the floor map</a>
         </div>
         <div>
-          <p class="lp-kicker"><span></span> For library staff</p>
-          <h2>Circulation desk<span>.</span></h2>
-          <p>Manage books, members, loans, returns, reservations, and fines.</p>
-          <a class="lp-text-link" href="#dashboard">Open the staff workspace</a>
+          <p class="lp-kicker"><span></span> Academic portal</p>
+          <h2>Sign in to LibraryPro<span>.</span></h2>
+          <p>Access your administrator, librarian desk, or student reading account.</p>
+          <a class="lp-text-link" href="/login">Sign in to your account</a>
         </div>
       </section>
     </main>
@@ -253,28 +253,13 @@
         </div>
 
         <div class="header-right">
-          <a class="workspace-home-link" href="#home">Library home</a>
-          <a class="workspace-home-link" href="#intro">Replay opening</a>
+          <a class="workspace-home-link" href="#home">Library Home</a>
+          <a class="workspace-home-link" href="#intro">Replay Opening</a>
           <button class="replay-intro-btn" id="replayIntroBtn" type="button" data-library-tour title="Watch the library tour">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-            <span>Library tour</span>
+            <span>Library Tour</span>
           </button>
-
-          <!-- Role Selector for viva & multi-user testing -->
-          <div class="role-switcher">
-            <button class="role-btn active" data-role="ADMIN">Admin</button>
-            <button class="role-btn" data-role="LIBRARIAN">Librarian</button>
-            <button class="role-btn" data-role="MEMBER">Member</button>
-          </div>
-
-          <!-- User Profile -->
-          <div class="user-profile-widget">
-            <div class="user-avatar" id="userAvatar">AD</div>
-            <div class="user-details">
-              <span class="user-name" id="userName">Administrator</span>
-              <span class="user-role-label" id="userRoleLabel">System Admin</span>
-            </div>
-          </div>
+          <a class="workspace-home-link lp-header-login-btn" href="/login">Login</a>
         </div>
       </header>
 

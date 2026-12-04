@@ -633,9 +633,10 @@
     },
     show(section, refresh) {
       home.hidden = false;
-      byId('libraryHomeLink').removeAttribute('aria-current');
-      byId('libraryCollectionLink').removeAttribute('aria-current');
-      byId(section === 'collection' ? 'libraryCollectionLink' : 'libraryHomeLink').setAttribute('aria-current', 'page');
+      byId('libraryHomeLink')?.removeAttribute('aria-current');
+      byId('libraryCollectionLink')?.removeAttribute('aria-current');
+      if (section === 'collection') byId('libraryCollectionLink')?.setAttribute('aria-current', 'page');
+      else byId('libraryHomeLink')?.setAttribute('aria-current', 'page');
       if (refresh || !backendSynced) fetchCatalog();
       else renderShelf();
     },

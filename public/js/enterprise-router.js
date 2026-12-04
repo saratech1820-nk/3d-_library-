@@ -29,10 +29,12 @@
   }
 
   async function logout() {
+    currentUser = null;
     try {
       await api.post('/auth/logout');
     } catch {}
-    currentUser = null;
+    const root = document.getElementById('portalRoot');
+    if (root) root.innerHTML = '';
     history.replaceState(null, '', '/login');
     window.entLogin.renderLoginPage(handleAuthenticated);
     toast('You have been signed out.');
@@ -49,6 +51,8 @@
 
   async function boot() {
     const path = window.location.pathname;
+    const params = new URLSearchParams(window.location.search);
+    const wasDenied = params.get('denied') === '1';
     try {
       const res = await api.get('/auth/me');
       currentUser = res.data.user;
@@ -59,7 +63,7 @@
     if (!currentUser) {
       if (path !== '/login') {
         const msg = expectedRoleForPath(path)
-          ? 'Authentication required to access ' + path + '.'
+          ? 'Please sign in to access your IIST Central Library account.'
           : '';
         history.replaceState(null, '', '/login');
         window.entLogin.renderLoginPage(handleAuthenticated, msg);
@@ -79,7 +83,10 @@
       return;
     }
 
-    if (path === '/login' || path === '/dashboard') {
+    if (wasDenied) {
+      history.replaceState(null, '', routeForRole(currentUser.role));
+      toast(`Access denied for the requested dashboard. Redirected to your authorized portal.`, 'error');
+    } else if (path === '/login' || path === '/dashboard') {
       const dest = routeForRole(currentUser.role);
       history.replaceState(null, '', dest);
     }
@@ -88,6 +95,9 @@
 
   window.entRouter = { logout, refreshUser: boot };
   window.addEventListener('popstate', boot);
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) boot();
+  });
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);
   } else {

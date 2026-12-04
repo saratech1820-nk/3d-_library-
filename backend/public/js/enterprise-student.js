@@ -435,11 +435,15 @@
       });
       grid.querySelectorAll('[data-stu-reserve]').forEach((btn) => {
         btn.onclick = async () => {
+          if (btn.disabled) return;
+          btn.disabled = true;
           try {
             const resv = await api.post('/student/reservations', { bookId: btn.dataset.stuReserve });
             toast(`Reservation placed for "${resv.data.bookTitle}"`);
           } catch (err) {
             toast(err.message, 'error');
+          } finally {
+            btn.disabled = false;
           }
         };
       });
@@ -723,7 +727,10 @@
             <div style="padding:14px 16px;border-left:3px solid ${n.isRead ? 'var(--ent-border)' : 'var(--ent-gold)'};background:var(--ent-bg-soft);">
               <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;">
                 <strong>${esc(n.title)}</strong>
-                <small style="font-family:var(--ent-mono);font-size:.72rem;color:var(--ent-muted);">${esc(n.createdAt)}</small>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <small style="font-family:var(--ent-mono);font-size:.72rem;color:var(--ent-muted);">${esc(n.createdAt)}</small>
+                  ${n.isRead ? '' : `<button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-mark-read="${esc(n.id)}">Mark Read</button>`}
+                </div>
               </div>
               <p style="margin:6px 0 0;font-size:.84rem;color:var(--ent-muted);">${esc(n.message)}</p>
             </div>
@@ -731,6 +738,13 @@
         </div>
       </section>
     `;
+    ws.querySelectorAll('[data-mark-read]').forEach((b) => {
+      b.onclick = async () => {
+        await api.post(`/notifications/${b.dataset.markRead}/read`);
+        toast('Notification marked as read.');
+        renderNotifications(ws);
+      };
+    });
   }
 
   window.entStudent = { render };

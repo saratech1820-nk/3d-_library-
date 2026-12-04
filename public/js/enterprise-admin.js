@@ -312,7 +312,7 @@
       `,
       footerHtml: `
         <button type="button" class="ent-btn ent-btn-outline" id="bkCancel">Cancel</button>
-        <button type="submit" form="admBookForm" class="ent-btn ent-btn-primary">${isEdit ? 'Save Changes' : 'Create Book'}</button>
+        <button type="submit" form="admBookForm" class="ent-btn ent-btn-primary" id="bkSubmitBtn">${isEdit ? 'Save Changes' : 'Create Book'}</button>
       `,
       onMount(bd) {
         bd.querySelector('#bkCancel').onclick = closeModal;
@@ -326,8 +326,10 @@
           };
           reader.readAsDataURL(f);
         };
+        const submitBtn = bd.querySelector('#bkSubmitBtn');
         bd.querySelector('#admBookForm').onsubmit = async (ev) => {
           ev.preventDefault();
+          if (submitBtn.disabled) return;
           const urlField = bd.querySelector('#bkCoverUrl').value.trim();
           const payload = {
             title: bd.querySelector('#bkTitle').value.trim(),
@@ -343,6 +345,7 @@
             coverImageUrl: uploadedCoverData.startsWith('data:') ? uploadedCoverData : urlField,
             description: bd.querySelector('#bkDesc').value.trim(),
           };
+          submitBtn.disabled = true;
           try {
             if (isEdit) await api.patch(`/admin/books/${existing.id}`, payload);
             else await api.post('/admin/books', payload);
@@ -351,6 +354,7 @@
             onDone();
           } catch (err) {
             toast(err.message, 'error');
+            submitBtn.disabled = false;
           }
         };
       },
@@ -405,7 +409,8 @@
           label: 'Actions',
           sortable: false,
           render: (r) => `
-            <div style="display:flex;gap:6px;">
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-view-book="${esc(r.id)}">Details</button>
               <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-edit-book="${esc(r.id)}">Edit</button>
               ${r.archived ? '' : `<button type="button" class="ent-btn ent-btn-danger ent-btn-sm" data-arch-book="${esc(r.id)}">Archive</button>`}
             </div>
@@ -414,6 +419,29 @@
       ],
       onRowAction(el) {
         el.querySelector('#admAddBookBtn').onclick = () => openBookModal(null, () => renderBooks(ws, user, options));
+        el.querySelectorAll('[data-view-book]').forEach((b) => {
+          b.onclick = () => {
+            const bk = books.find((x) => x.id === b.dataset.viewBook);
+            if (!bk) return;
+            openModal({
+              title: bk.title,
+              bodyHtml: `
+                <p style="margin:0;color:var(--ent-muted);font-weight:600;">By ${esc(bk.authorNames)}</p>
+                <p style="margin:0;">${esc(bk.description || 'No description provided.')}</p>
+                <dl style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0;padding-top:10px;border-top:1px solid var(--ent-border);font-size:.84rem;">
+                  <div><dt style="color:var(--ent-muted);">ISBN</dt><dd style="margin:2px 0;"><code>${esc(bk.isbn)}</code></dd></div>
+                  <div><dt style="color:var(--ent-muted);">Discipline</dt><dd style="margin:2px 0;">${esc(mapDisciplineLabel(bk.categoryCode))}</dd></div>
+                  <div><dt style="color:var(--ent-muted);">Publisher</dt><dd style="margin:2px 0;">${esc(bk.publisher)} (${esc(bk.publicationYear)})</dd></div>
+                  <div><dt style="color:var(--ent-muted);">Shelf &amp; Pages</dt><dd style="margin:2px 0;">${esc(bk.primaryShelf)} · ${esc(bk.pageCount || 220)} pp.</dd></div>
+                  <div><dt style="color:var(--ent-muted);">Physical Copies</dt><dd style="margin:2px 0;">${bk.availableCopies} available / ${bk.totalCopies} total</dd></div>
+                  <div><dt style="color:var(--ent-muted);">Status</dt><dd style="margin:2px 0;">${bk.archived ? 'Archived' : 'Active'}</dd></div>
+                </dl>
+              `,
+              footerHtml: '<button type="button" class="ent-btn ent-btn-outline" id="vbClose">Close</button>',
+              onMount(bd) { bd.querySelector('#vbClose').onclick = closeModal; },
+            });
+          };
+        });
         el.querySelectorAll('[data-edit-book]').forEach((b) => {
           b.onclick = () => openBookModal(books.find((x) => x.id === b.dataset.editBook), () => renderBooks(ws, user, options));
         });
@@ -591,12 +619,14 @@
       `,
       footerHtml: `
         <button type="button" class="ent-btn ent-btn-outline" id="stCancel">Cancel</button>
-        <button type="submit" form="admStudentForm" class="ent-btn ent-btn-primary">${isEdit ? 'Update Student' : 'Create Student & Generate ID'}</button>
+        <button type="submit" form="admStudentForm" class="ent-btn ent-btn-primary" id="stSubmitBtn">${isEdit ? 'Update Student' : 'Create Student & Generate ID'}</button>
       `,
       onMount(bd) {
         bd.querySelector('#stCancel').onclick = closeModal;
+        const submitBtn = bd.querySelector('#stSubmitBtn');
         bd.querySelector('#admStudentForm').onsubmit = async (ev) => {
           ev.preventDefault();
+          if (submitBtn.disabled) return;
           const deptEl = bd.querySelector('#stDept');
           const deptCode = deptEl.value;
           const deptName = deptEl.options[deptEl.selectedIndex]?.text.split('—')[1]?.trim() || deptCode;
@@ -614,6 +644,7 @@
             accountStatus: bd.querySelector('#stStatus').value,
             studentId: bd.querySelector('#stCustomId').value.trim(),
           };
+          submitBtn.disabled = true;
           try {
             if (isEdit) {
               await api.patch(`/admin/students/${existing.id}`, payload);
@@ -642,6 +673,7 @@
             }
           } catch (err) {
             toast(err.message, 'error');
+            submitBtn.disabled = false;
           }
         };
       },
@@ -755,12 +787,14 @@
       `,
       footerHtml: `
         <button type="button" class="ent-btn ent-btn-outline" id="libCancel">Cancel</button>
-        <button type="submit" form="admLibForm" class="ent-btn ent-btn-primary">${isEdit ? 'Save Librarian' : 'Create Librarian'}</button>
+        <button type="submit" form="admLibForm" class="ent-btn ent-btn-primary" id="libSubmitBtn">${isEdit ? 'Save Librarian' : 'Create Librarian'}</button>
       `,
       onMount(bd) {
         bd.querySelector('#libCancel').onclick = closeModal;
+        const submitBtn = bd.querySelector('#libSubmitBtn');
         bd.querySelector('#admLibForm').onsubmit = async (ev) => {
           ev.preventDefault();
+          if (submitBtn.disabled) return;
           const payload = {
             fullName: bd.querySelector('#libName').value.trim(),
             email: bd.querySelector('#libEmail').value.trim(),
@@ -769,6 +803,7 @@
             assignedWing: bd.querySelector('#libWing').value.trim(),
             permissionsScope: bd.querySelector('#libScope').value.trim(),
           };
+          submitBtn.disabled = true;
           try {
             if (isEdit) {
               await api.patch(`/admin/librarians/${existing.id}`, payload);
@@ -787,6 +822,7 @@
             }
           } catch (err) {
             toast(err.message, 'error');
+            submitBtn.disabled = false;
           }
         };
       },
@@ -817,6 +853,7 @@
           sortable: false,
           render: (r) => `
             <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-view-lib="${esc(r.id)}">View</button>
               <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-edit-lib="${esc(r.id)}">Edit</button>
               <button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-pw-lib="${esc(r.id)}">Reset PW</button>
               <button type="button" class="ent-btn ${r.accountStatus === 'ACTIVE' ? 'ent-btn-danger' : 'ent-btn-gold'} ent-btn-sm" data-tog-lib="${esc(r.id)}">${r.accountStatus === 'ACTIVE' ? 'Deactivate' : 'Activate'}</button>
@@ -826,6 +863,28 @@
       ],
       onRowAction(el) {
         el.querySelector('#admAddLibBtn').onclick = () => openAddLibrarianModal(() => renderLibrarians(ws, user));
+        el.querySelectorAll('[data-view-lib]').forEach((b) => {
+          b.onclick = () => {
+            const lb = libs.find((x) => x.id === b.dataset.viewLib);
+            if (!lb) return;
+            openModal({
+              title: `${lb.fullName} (${lb.librarianId})`,
+              bodyHtml: `
+                <dl style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0;font-size:.86rem;">
+                  <div><dt style="color:var(--ent-muted);">Librarian ID</dt><dd style="margin:2px 0;"><code>${esc(lb.librarianId)}</code></dd></div>
+                  <div><dt style="color:var(--ent-muted);">Email</dt><dd style="margin:2px 0;">${esc(lb.email)}</dd></div>
+                  <div><dt style="color:var(--ent-muted);">Designation</dt><dd style="margin:2px 0;">${esc(lb.designation)}</dd></div>
+                  <div><dt style="color:var(--ent-muted);">Assigned Wing</dt><dd style="margin:2px 0;">${esc(lb.assignedWing)}</dd></div>
+                  <div><dt style="color:var(--ent-muted);">Circulation Stats</dt><dd style="margin:2px 0;">${lb.issuesProcessed} issues · ${lb.returnsProcessed} returns</dd></div>
+                  <div><dt style="color:var(--ent-muted);">Status</dt><dd style="margin:2px 0;">${statusBadge(lb.accountStatus)}</dd></div>
+                  <div style="grid-column:1/-1;"><dt style="color:var(--ent-muted);">Permissions Scope</dt><dd style="margin:2px 0;"><code>${esc(lb.permissionsScope)}</code></dd></div>
+                </dl>
+              `,
+              footerHtml: '<button type="button" class="ent-btn ent-btn-outline" id="vlClose">Close</button>',
+              onMount(bd) { bd.querySelector('#vlClose').onclick = closeModal; },
+            });
+          };
+        });
         el.querySelectorAll('[data-edit-lib]').forEach((b) => {
           b.onclick = () => openAddLibrarianModal(() => renderLibrarians(ws, user), libs.find((x) => x.id === b.dataset.editLib));
         });
@@ -928,11 +987,15 @@
               <span class="ent-arrow">&rarr;</span>
             </button>
             <button type="button" class="ent-shortcut-btn" id="repExportInv">
-              <div><strong>Export Inventory CSV</strong><small>${r.inventory.length} titles with shelf &amp; availability counts</small></div>
+              <div><strong>Export Inventory (Excel CSV)</strong><small>${r.inventory.length} titles with shelf &amp; availability counts</small></div>
               <span class="ent-arrow">&rarr;</span>
             </button>
             <button type="button" class="ent-shortcut-btn" id="repExportOverdue">
-              <div><strong>Export Overdue CSV</strong><small>${overdue.length} active overdue records</small></div>
+              <div><strong>Export Overdue (Excel CSV)</strong><small>${overdue.length} active overdue records</small></div>
+              <span class="ent-arrow">&rarr;</span>
+            </button>
+            <button type="button" class="ent-shortcut-btn" id="repExportActive">
+              <div><strong>Export Active Report Tab (CSV)</strong><small>Download currently selected operational dataset</small></div>
               <span class="ent-arrow">&rarr;</span>
             </button>
           </div>
@@ -957,6 +1020,7 @@
       </section>
     `;
 
+    let currentTab = 'inventory';
     document.getElementById('repPrintPdf').onclick = () => window.print();
     document.getElementById('repExportInv').onclick = () => exportCsv(
       'librarypro_inventory_report.csv',
@@ -968,9 +1032,23 @@
       ['Loan #', 'Student ID', 'Student', 'Book', 'Due Date', 'Overdue Days'],
       overdue.map((x) => [x.loanNumber, x.studentId, x.studentName, x.bookTitle, x.dueDate, x.overdueDays])
     );
+    document.getElementById('repExportActive').onclick = () => {
+      if (currentTab === 'students') {
+        exportCsv('librarypro_student_activity.csv', ['Student ID', 'Name', 'Department', 'Total Borrows', 'Unpaid Fines'], r.studentActivity.map((x) => [x.studentId, x.fullName, x.department, x.totalBorrows, x.unpaidFines]));
+      } else if (currentTab === 'issued') {
+        exportCsv('librarypro_issued_books.csv', ['Loan #', 'Student ID', 'Book', 'Issue Date', 'Due Date'], issued.map((x) => [x.loanNumber, x.studentId, x.bookTitle, x.issueDate, x.dueDate]));
+      } else if (currentTab === 'overdue') {
+        exportCsv('librarypro_overdue_report.csv', ['Loan #', 'Student ID', 'Student', 'Book', 'Due Date', 'Overdue Days'], overdue.map((x) => [x.loanNumber, x.studentId, x.studentName, x.bookTitle, x.dueDate, x.overdueDays]));
+      } else if (currentTab === 'monthly') {
+        exportCsv('librarypro_monthly_circulation.csv', ['Month', 'Books Issued', 'Books Returned'], r.monthlyCirculation.map((x) => [x.month, x.issues, x.returns]));
+      } else {
+        exportCsv('librarypro_inventory_report.csv', ['Title', 'ISBN', 'Category', 'Shelf', 'Total Copies', 'Available Copies'], r.inventory.map((x) => [x.title, x.isbn, x.category, x.shelf, x.totalCopies, x.availableCopies]));
+      }
+    };
 
     const mount = document.getElementById('repTableMount');
     function showTab(tab) {
+      currentTab = tab;
       ws.querySelectorAll('[data-rep-tab]').forEach((b) => {
         b.className = b.dataset.repTab === tab ? 'ent-btn ent-btn-primary ent-btn-sm' : 'ent-btn ent-btn-outline ent-btn-sm';
       });
@@ -1050,7 +1128,10 @@
               <div style="padding:12px 14px;border-left:2px solid ${n.isRead ? 'var(--ent-border)' : 'var(--ent-gold)'};background:var(--ent-bg-soft);">
                 <div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline;">
                   <strong>${esc(n.title)}</strong>
-                  <small style="font-family:var(--ent-mono);font-size:.7rem;color:var(--ent-muted);">${esc(n.createdAt)}</small>
+                  <div style="display:flex;gap:8px;align-items:center;">
+                    <small style="font-family:var(--ent-mono);font-size:.7rem;color:var(--ent-muted);">${esc(n.createdAt)}</small>
+                    ${n.isRead ? '' : `<button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-mark-read="${esc(n.id)}">Mark Read</button>`}
+                  </div>
                 </div>
                 <p style="margin:5px 0 0;font-size:.83rem;color:var(--ent-muted);">${esc(n.message)}</p>
               </div>
@@ -1059,8 +1140,18 @@
         </section>
       </div>
     `;
+    ws.querySelectorAll('[data-mark-read]').forEach((b) => {
+      b.onclick = async () => {
+        await api.post(`/notifications/${b.dataset.markRead}/read`);
+        toast('Notification marked as read.');
+        renderNotifications(ws);
+      };
+    });
+    const notifBtn = document.querySelector('#admNotifForm button[type="submit"]');
     document.getElementById('admNotifForm').onsubmit = async (e) => {
       e.preventDefault();
+      if (notifBtn?.disabled) return;
+      if (notifBtn) notifBtn.disabled = true;
       try {
         const r = await api.post('/admin/notifications', {
           targetRole: document.getElementById('notifTarget').value,
@@ -1072,6 +1163,7 @@
         renderNotifications(ws);
       } catch (err) {
         toast(err.message, 'error');
+        if (notifBtn) notifBtn.disabled = false;
       }
     };
   }

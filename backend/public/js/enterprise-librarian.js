@@ -442,6 +442,9 @@
         toast('Select a valid student and an available book copy.', 'error');
         return;
       }
+      const issBtn = document.getElementById('issSubmitBtn');
+      if (issBtn?.disabled) return;
+      if (issBtn) { issBtn.disabled = true; issBtn.textContent = 'Issuing…'; }
       try {
         const res = await api.post('/librarian/issue', {
           studentId,
@@ -462,8 +465,12 @@
         const fresh = await api.get('/books');
         books.splice(0, books.length, ...(fresh.data || []));
         bkSel.dispatchEvent(new Event('change'));
+        if (matchedStudent) matchedStudent.activeLoans += 1;
+        verifyStudent();
       } catch (err) {
         toast(err.message, 'error');
+      } finally {
+        if (issBtn) { issBtn.disabled = false; issBtn.textContent = 'Confirm Book Issue'; }
       }
     };
   }
@@ -534,7 +541,7 @@
               `,
               footerHtml: `
                 <button type="button" class="ent-btn ent-btn-outline" id="retCancel">Cancel</button>
-                <button type="submit" form="retConfirmForm" class="ent-btn ent-btn-primary">Confirm Return</button>
+                <button type="submit" form="retConfirmForm" class="ent-btn ent-btn-primary" id="retSubmitBtn">Confirm Return</button>
               `,
               onMount(bd) {
                 bd.querySelector('#retCancel').onclick = closeModal;
@@ -542,8 +549,11 @@
                   const d = Math.max(0, Number(ev.target.value) || 0);
                   bd.querySelector('#retFinePreview').textContent = `Calculated Fine: ₹${(d * fineRate).toFixed(2)}`;
                 };
+                const retBtn = bd.querySelector('#retSubmitBtn');
                 bd.querySelector('#retConfirmForm').onsubmit = async (ev) => {
                   ev.preventDefault();
+                  if (retBtn?.disabled) return;
+                  if (retBtn) retBtn.disabled = true;
                   try {
                     const out = await api.post('/librarian/return', {
                       issueId: loan.id,
@@ -556,6 +566,7 @@
                     renderReturnDesk(ws, user);
                   } catch (err) {
                     toast(err.message, 'error');
+                    if (retBtn) retBtn.disabled = false;
                   }
                 };
               },
@@ -761,7 +772,10 @@
             <div style="padding:14px 16px;border-left:3px solid ${n.isRead ? 'var(--ent-border)' : 'var(--ent-gold)'};background:var(--ent-bg-soft);">
               <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;">
                 <strong>${esc(n.title)}</strong>
-                <small style="font-family:var(--ent-mono);font-size:.72rem;color:var(--ent-muted);">${esc(n.createdAt)}</small>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <small style="font-family:var(--ent-mono);font-size:.72rem;color:var(--ent-muted);">${esc(n.createdAt)}</small>
+                  ${n.isRead ? '' : `<button type="button" class="ent-btn ent-btn-outline ent-btn-sm" data-mark-read="${esc(n.id)}">Mark Read</button>`}
+                </div>
               </div>
               <p style="margin:6px 0 0;font-size:.85rem;color:var(--ent-muted);">${esc(n.message)}</p>
             </div>
@@ -769,6 +783,13 @@
         </div>
       </section>
     `;
+    ws.querySelectorAll('[data-mark-read]').forEach((b) => {
+      b.onclick = async () => {
+        await api.post(`/notifications/${b.dataset.markRead}/read`);
+        toast('Notification marked as read.');
+        renderNotifications(ws);
+      };
+    });
   }
 
   window.entLibrarian = {
