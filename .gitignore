@@ -1,0 +1,17 @@
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Build & binary artifacts
+backend/bin/*.exe
+backend/bin/*.o
+database/pgdata/
+*.log
+
+# Node & deployment caches
+node_modules/
+.vercel/
+.DS_Store
+Thumbs.db
+

@@ -1,0 +1,37 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "public",
+  "cleanUrls": true,
+  "rewrites": [
+    { "source": "/login", "destination": "/portal.html" },
+    { "source": "/dashboard", "destination": "/portal.html" },
+    { "source": "/admin/dashboard", "destination": "/portal.html" },
+    { "source": "/librarian/dashboard", "destination": "/portal.html" },
+    { "source": "/student/dashboard", "destination": "/portal.html" },
+    { "source": "/home", "destination": "/index.html" },
+    { "source": "/collection", "destination": "/index.html" },
+    { "source": "/intro", "destination": "/index.html" },
+    { "source": "/inventory", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" },
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'" }
+      ]
+    },
+    {
+      "source": "/(login|dashboard|admin/dashboard|librarian/dashboard|student/dashboard)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, no-cache, must-revalidate, private" },
+        { "key": "Pragma", "value": "no-cache" },
+        { "key": "Expires", "value": "0" }
+      ]
+    }
+  ]
+}
+

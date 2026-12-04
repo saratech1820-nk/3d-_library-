@@ -115,6 +115,7 @@ function openModal(title, bodyHtml, footerHtml) {
 function closeModal() {
   document.getElementById('appModal').classList.remove('active');
 }
+document.getElementById('appModalCloseBtn')?.addEventListener('click', closeModal);
 
 // VIEW ROUTER
 async function redirectToEnterprisePortal() {
