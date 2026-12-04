@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f5f2e8">
+  <meta name="description" content="Browse the IIST Central Library collection, check availability, and find books on Floor 01.">
+  <title>LibraryPro — IIST Central Library</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2319352B'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Georgia,serif' font-size='18' fill='%23B79A5B'%3EL%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/library-theme.css">
+  <link rel="stylesheet" href="/css/library-intro.css">
+  <link rel="stylesheet" href="/css/library-reader.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&amp;family=Instrument+Serif:ital@0;1&amp;display=swap" rel="stylesheet">
+</head>
+<body>
+  <section id="libraryIntro" class="lp-intro" hidden aria-labelledby="libraryIntroTitle">
+    <div class="lp-intro-scene" id="libraryIntroScene">
+      <header class="lp-intro-heading">
+        <div class="lp-intro-utility"><span>IIST CENTRAL LIBRARY</span><a href="/login" id="libraryIntroSkip">Login</a></div>
+        <div class="lp-intro-banner"><h1 id="libraryIntroTitle">LibraryPro</h1><span>Academic Collection</span></div>
+        <div class="lp-intro-title-mask" id="libraryIntroTitleMask">
+          <div class="lp-intro-titles" id="libraryIntroTitles" role="group" aria-label="Choose a book"></div>
+        </div>
+      </header>
+      <div class="lp-intro-stage" id="libraryIntroStage">
+        <div class="lp-intro-window" id="libraryIntroWindow" aria-hidden="true"></div>
+        <div class="lp-intro-fallback" id="libraryIntroFallback" aria-hidden="true"></div>
+        <canvas id="libraryIntroCanvas" class="lp-intro-canvas" aria-hidden="true" hidden></canvas>
+      </div>
+      <footer class="lp-intro-controls">
+        <div><span id="libraryIntroPhase">[ FEATURED COLLECTION ]</span><span id="libraryIntroCaption" aria-live="polite"></span></div>
+        <div class="lp-intro-buttons" id="libraryIntroButtons" hidden>
+          <button id="libraryIntroDetails" type="button">View details [+]</button>
+        </div>
+      </footer>
+    </div>
+  </section>
+
+  <div id="libraryHome" class="lp-home" hidden>
+    <a class="lp-skip" href="#home-main">Skip to content</a>
+    <header class="lp-navbar lp-frame">
+      <a href="#home" class="lp-brand" aria-label="LibraryPro home">
+        <span class="lp-brand-crest" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span><strong>LibraryPro</strong><small>University Library</small></span>
+      </a>
+      <nav class="lp-nav-links" aria-label="Library navigation">
+        <a id="libraryHomeLink" href="#home" aria-current="page">Library Home</a>
+        <a id="libraryReplayLink" href="#intro">Replay Opening</a>
+        <button type="button" class="lp-nav-btn" data-library-tour>Library Tour</button>
+      </nav>
+      <a href="/login" class="lp-workspace-link lp-login-cta"><span class="lp-person-icon" aria-hidden="true"></span> Login</a>
+    </header>
+
+    <main class="lp-frame" id="home-main" tabindex="-1">
+      <section class="lp-hero" id="libraryHero" aria-labelledby="libraryHeroTitle">
+        <div class="lp-hero-image" aria-hidden="true"></div>
+        <div class="lp-hero-content">
+          <div class="lp-hero-copy">
+            <p class="lp-kicker"><span></span> IIST Central Library</p>
+            <h1 id="libraryHeroTitle">A library<br><em>worth opening.</em></h1>
+            <p class="lp-hero-description">Explore the academic collection, check what’s available, and find your next book on the shelf.</p>
+            <div class="lp-hero-actions">
+              <a class="lp-button lp-button-light" href="#collection">Browse collection</a>
+              <button class="lp-button lp-button-ghost" type="button" id="libraryFeaturedDetails" hidden>View details</button>
+            </div>
+          </div>
+          <div class="lp-hero-object">
+            <div class="lp-hero-stage" id="libraryFeaturedBook"></div>
+            <p class="lp-rotate-hint" id="libraryRotateHint" hidden><span aria-hidden="true">⟳</span> Drag to rotate</p>
+          </div>
+        </div>
+        <div class="lp-hero-bar" id="libraryHeroBar" hidden aria-label="Featured books">
+          <div class="lp-feature-position"><span id="libraryFeatureIndex"></span><div id="libraryFeatureTabs" class="lp-feature-tabs" role="group" aria-label="Select featured title"></div></div>
+          <p class="lp-feature-caption" id="libraryFeaturedCaption" aria-live="polite"></p>
+          <div class="lp-feature-nav">
+            <button type="button" class="lp-icon-button" id="libraryPreviousBook" aria-label="Previous featured book"><span class="lp-chevron lp-chevron-left" aria-hidden="true"></span></button>
+            <button type="button" class="lp-icon-button" id="libraryNextBook" aria-label="Next featured book"><span class="lp-chevron" aria-hidden="true"></span></button>
+          </div>
+        </div>
+      </section>
+
+      <section id="collection" class="lp-collection" aria-labelledby="collection-title">
+        <div class="lp-section-heading">
+          <div>
+            <p class="lp-kicker"><span></span> The collection</p>
+            <h2 id="collection-title">From the shelves<span>.</span></h2>
+            <p>Browse the titles in your university library.</p>
+          </div>
+          <div class="lp-segmented" id="libraryShelfView" role="group" aria-label="Shelf view">
+            <button type="button" data-shelf-view="shelf" aria-pressed="true"><span class="lp-shelf-icon" aria-hidden="true"></span> Shelf</button>
+            <button type="button" data-shelf-view="covers" aria-pressed="false"><span class="lp-grid-icon" aria-hidden="true"></span> Covers</button>
+            <button type="button" data-shelf-view="spines" aria-pressed="false"><span class="lp-spine-icon" aria-hidden="true"></span> Spines</button>
+            <button type="button" data-shelf-view="list" aria-pressed="false"><span class="lp-list-icon" aria-hidden="true"></span> List</button>
+          </div>
+        </div>
+        <div class="lp-category-pills" id="libraryCategoryPills" role="group" aria-label="Filter by category"></div>
+        <div class="lp-catalog-controls">
+          <div class="lp-field">
+            <label for="libraryCatalogSearch">Search the collection</label>
+            <div class="lp-search-field">
+              <span class="lp-search-icon" aria-hidden="true"></span>
+              <input type="search" id="libraryCatalogSearch" placeholder="Title, author, category, ISBN, or shelf">
+            </div>
+          </div>
+          <div class="lp-field">
+            <label for="libraryCatalogSubject">Category</label>
+            <select id="libraryCatalogSubject"><option value="">All categories</option></select>
+          </div>
+          <label class="lp-checkbox"><input type="checkbox" id="libraryAvailableOnly"> Available only</label>
+        </div>
+        <div class="lp-collection-bar">
+          <p class="lp-result-count" id="libraryCatalogStatus" role="status">Loading the library catalog…</p>
+          <div class="lp-shelf-nav-controls" id="libraryShelfNavControls" hidden>
+            <button type="button" class="lp-icon-button" id="libraryShelfPrev" aria-label="Scroll shelf left"><span class="lp-chevron lp-chevron-left" aria-hidden="true"></span></button>
+            <button type="button" class="lp-icon-button" id="libraryShelfNext" aria-label="Scroll shelf right"><span class="lp-chevron" aria-hidden="true"></span></button>
+          </div>
+        </div>
+        <div id="libraryShelf"></div>
+        <noscript><p>Enable JavaScript to search the catalog and use the library workspace.</p></noscript>
+      </section>
+
+      <section class="lp-resources" aria-label="Library services">
+        <div>
+          <p class="lp-kicker"><span></span> Visiting the library</p>
+          <h2>Find your shelf<span>.</span></h2>
+          <p>Explore Floor 01 and find books across the library’s academic wings.</p>
+          <a class="lp-text-link" href="#inventory">View the floor map</a>
+        </div>
+        <div>
+          <p class="lp-kicker"><span></span> Academic portal</p>
+          <h2>Sign in to LibraryPro<span>.</span></h2>
+          <p>Access your administrator, librarian desk, or student reading account.</p>
+          <a class="lp-text-link" href="/login">Sign in to your account</a>
+        </div>
+      </section>
+    </main>
+
+    <footer class="lp-footer lp-frame">
+      <div><strong>LibraryPro</strong><p>Imperial Institute of Science &amp; Technology</p></div>
+      <button class="lp-text-button" type="button" data-library-tour>Watch the library tour</button>
+    </footer>
+  </div>
+
+  <dialog class="lp-detail" id="libraryBookDialog" aria-labelledby="libraryBookTitle"></dialog>
+
+  <dialog class="lp-tour" id="libraryTourDialog" aria-labelledby="libraryTourTitle">
+    <div class="lp-detail-bar">
+      <h2 id="libraryTourTitle">Library tour</h2>
+      <button type="button" class="lp-icon-button lp-close" data-close-tour aria-label="Close library tour">×</button>
+    </div>
+    <video id="libraryTourPlayer" controls playsinline preload="none" aria-label="Library tour video"></video>
+    <div class="lp-tour-nav" role="group" aria-label="Tour chapter">
+      <button class="lp-button lp-button-outline" type="button" data-tour-chapter="grand" aria-pressed="true">The Grand Library</button>
+      <button class="lp-button lp-button-outline" type="button" data-tour-chapter="book" aria-pressed="false">Opening the Folio</button>
+    </div>
+  </dialog>
+
+  <div class="app-container" id="mainAppContainer" hidden>
+    <!-- Sidebar -->
+    <aside class="sidebar" id="appSidebar">
+      <div class="sidebar-header">
+        <a href="#home" class="sidebar-brand" aria-label="Return to LibraryPro home">
+          <div class="brand-icon">LP</div>
+          <div class="brand-text">
+            <div class="brand-name">LibraryPro</div>
+            <span class="brand-subtitle">College Edition</span>
+          </div>
+        </a>
+        <button class="sidebar-toggle-btn" id="sidebarToggleBtn" title="Toggle sidebar" aria-label="Toggle sidebar" aria-controls="appSidebar" aria-expanded="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"></polyline></svg>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-section-label">Core Operations</div>
+        <a class="nav-item active" data-view="dashboard" href="#dashboard">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+          <span>Dashboard</span>
+        </a>
+        <a class="nav-item" data-view="catalog" href="#catalog">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
+          <span>Books Catalog</span>
+        </a>
+        <a class="nav-item" data-view="copies" href="#copies">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path></svg>
+          <span>Book Copies</span>
+        </a>
+        <a class="nav-item" data-view="members" href="#members">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+          <span>Members</span>
+          <span class="nav-badge" id="pendingApprovalBadge">1</span>
+        </a>
+
+        <div class="nav-section-label">Circulation Desk</div>
+        <a class="nav-item" data-view="issue" href="#issue">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><polyline points="19 12 12 19 5 12"></polyline></svg>
+          <span>Issue Book</span>
+        </a>
+        <a class="nav-item" data-view="return" href="#return">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="19" x2="12" y2="5"></line><polyline points="5 12 12 5 19 12"></polyline></svg>
+          <span>Return Book</span>
+        </a>
+        <a class="nav-item" data-view="renewals" href="#renewals">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+          <span>Renewals</span>
+        </a>
+        <a class="nav-item" data-view="reservations" href="#reservations">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+          <span>Reservations</span>
+          <span class="nav-badge" id="activeReservationBadge">2</span>
+        </a>
+
+        <div class="nav-section-label">Administration</div>
+        <a class="nav-item" data-view="fines" href="#fines">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
+          <span>Fines & Waivers</span>
+        </a>
+        <a class="nav-item" data-view="inventory" href="#inventory">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h18v18H3zM3 9h18M9 21V9"></path></svg>
+          <span>Floor 01 Shelves</span>
+        </a>
+        <a class="nav-item" data-view="reports" href="#reports">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
+          <span>Reports & Audit</span>
+        </a>
+        <a class="nav-item" data-view="settings" href="#settings">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+          <span>Policy & Settings</span>
+        </a>
+      </nav>
+    </aside>
+    <button type="button" class="workspace-scrim" id="workspaceScrim" aria-label="Close workspace menu" hidden></button>
+
+    <!-- Main Wrapper -->
+    <div class="main-wrapper">
+      <!-- Top Header (Height: 72px, #303640) -->
+      <header class="top-header">
+        <div class="header-left">
+          <button type="button" id="workspaceMenuBtn" class="workspace-menu-btn" aria-expanded="false" aria-controls="appSidebar">Menu</button>
+          <div class="college-badge">
+            <div class="college-logo">🏛️</div>
+            <div>
+              <div class="college-title" id="headerCollegeName">Imperial Institute of Science & Technology</div>
+              <div class="college-subtitle" id="headerCollegeCode">IIST Central Library • C++20 Core</div>
+            </div>
+          </div>
+          <div class="header-search">
+            <svg class="search-icon-pos" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input type="text" class="search-input" id="globalSearchInput" aria-label="Search the staff catalog" placeholder="Search title, author, ISBN or barcode...">
+          </div>
+        </div>
+
+        <div class="header-right">
+          <a class="workspace-home-link" href="#home">Library Home</a>
+          <a class="workspace-home-link" href="#intro">Replay Opening</a>
+          <button class="replay-intro-btn" id="replayIntroBtn" type="button" data-library-tour title="Watch the library tour">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            <span>Library Tour</span>
+          </button>
+          <a class="workspace-home-link lp-header-login-btn" href="/login">Login</a>
+        </div>
+      </header>
+
+      <!-- Main Workspace (Background: #E7E9ED) -->
+      <main class="page-workspace" id="pageWorkspace" tabindex="-1">
+        <!-- Views rendered here dynamically by app.js -->
+      </main>
+    </div>
+  </div>
+
+  <!-- Global Modals (Add Book, Add Member, Issue Book, Waive Fine) -->
+  <div class="modal-overlay" id="appModal">
+    <div class="modal-container" id="modalContainer">
+      <div class="modal-header">
+        <h3 class="card-heading" id="modalTitle">Modal Title</h3>
+        <button type="button" class="sidebar-toggle-btn" id="appModalCloseBtn" aria-label="Close modal">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-footer" id="modalFooter"></div>
+    </div>
+  </div>
+
+  <!-- Notification Toast -->
+  <div id="toastNotification" style="position:fixed;bottom:24px;right:24px;background:#202329;color:#FFFFFF;padding:12px 20px;border-radius:8px;font-size:14px;box-shadow:0 4px 12px rgba(0,0,0,0.2);display:none;z-index:2000;border-left:4px solid #647DE4;"></div>
+
+  <script src="/js/library-catalog-data.js"></script>
+  <script src="/js/library-storage.js"></script>
+  <script src="/js/library-content-engine.js"></script>
+  <script src="/js/library-reader.js"></script>
+  <script src="/js/library-home.js"></script>
+  <script src="/js/library-intro.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
