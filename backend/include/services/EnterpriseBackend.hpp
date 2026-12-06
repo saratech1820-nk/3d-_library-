@@ -1,6 +1,8 @@
 #pragma once
 
 #include <string>
+#include <string_view>
+#include <iostream>
 #include <vector>
 #include <sstream>
 #include <iomanip>
@@ -9,6 +11,7 @@
 #include "../infra/PgDatabase.hpp"
 #include "../infra/Json.hpp"
 #include "../infra/Security.hpp"
+#include "../infra/ResetMailer.hpp"
 
 namespace librarypro::services {
 
@@ -55,6 +58,7 @@ struct ApiReply {
 class EnterpriseBackend {
 private:
     PgDatabase db_;
+    bool production_;
 
     static std::string esc(const std::string& s) {
         return JsonParser::escape(s);
@@ -205,129 +209,52 @@ private:
     }
 
 public:
-    EnterpriseBackend() {
-        seedInitialAccountsAndData();
+    explicit EnterpriseBackend(bool production) : db_(production), production_(production) {
+        if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
+            throw std::runtime_error("Failed to initialize email transport");
+        }
     }
 
-    void seedInitialAccountsAndData() {
-        PgResult uCount = db_.query("SELECT COUNT(*) AS c FROM users");
-        if (uCount.getInt(0, "c", 0) == 0) {
-            PgDatabase::Transaction tx(db_);
+    ~EnterpriseBackend() { curl_global_cleanup(); }
 
-            // 1. Admin
-            std::string adminPass = Security::hashPassword("Admin@IIST2026");
-            PgResult rAdmin = db_.query(
-                "INSERT INTO users (username, email, full_name, phone, password_hash, role_id, account_status) "
-                "SELECT 'admin', 'admin@iist.edu', 'Dr. Arjun Nair (System Administrator)', '+91-471-2568400', $1, id, 'ACTIVE' "
-                "FROM roles WHERE code = 'ADMIN' RETURNING id::text AS id",
-                {adminPass}
+    void bootstrapAdministrator() {
+        const char* email = std::getenv("LP_BOOTSTRAP_ADMIN_EMAIL");
+        const char* password = std::getenv("LP_BOOTSTRAP_ADMIN_PASSWORD");
+        if ((!email || !*email) && (!password || !*password)) return;
+        if (!email || !*email || !password || std::string_view(password).size() < 16 || std::string_view(email).find('@') == std::string_view::npos) {
+            throw std::runtime_error("Admin bootstrap requires an email address and a password of at least 16 characters");
+        }
+
+        PgDatabase::Transaction tx(db_);
+        db_.exec("SELECT pg_advisory_xact_lock(663751830)");
+        if (!hasAdministrator()) {
+            auto inserted = db_.query(
+                "INSERT INTO users (username, email, full_name, password_hash, role_id, account_status) "
+                "SELECT 'admin', $1, 'LibraryPro Administrator', $2, id, 'ACTIVE' "
+                "FROM roles WHERE code = 'ADMIN' RETURNING id",
+                {email, Security::hashPassword(password)}
             );
-            std::string adminUid = rAdmin.getByName(0, "id");
+            if (!inserted.rows()) throw std::runtime_error("Administrator role missing. Apply the database migrations.");
+        }
+        tx.commit();
+    }
 
-            // 2. Chief Librarian
-            std::string libPass = Security::hashPassword("Lib@IIST2026");
-            PgResult rLib = db_.query(
-                "INSERT INTO users (username, email, full_name, phone, password_hash, role_id, account_status) "
-                "SELECT 'librarian', 'librarian@iist.edu', 'Dr. Meera Sen', '+91-471-2568412', $1, id, 'ACTIVE' "
-                "FROM roles WHERE code = 'LIBRARIAN' RETURNING id::text AS id",
-                {libPass}
-            );
-            std::string libUid = rLib.getByName(0, "id");
-            db_.query(
-                "INSERT INTO librarians (user_id, librarian_id, designation, assigned_wing, permissions_scope, created_by) "
-                "VALUES ($1::uuid, 'LIB260001', 'Chief Librarian', 'Central Circulation & Floor 01', 'CIRCULATION,CATALOG_SEARCH,RESERVATIONS,FINES_COLLECT,OVERDUE_DESK', $2::uuid)",
-                {libUid, adminUid}
-            );
+    bool hasAdministrator() {
+        return db_.query("SELECT 1 FROM users u JOIN roles r ON r.id = u.role_id "
+                         "WHERE r.code = 'ADMIN' AND u.account_status = 'ACTIVE' LIMIT 1").rows() == 1;
+    }
 
-            // 3. Initial Students
-            struct SeedStudent { const char* sid; const char* adm; const char* name; const char* email; const char* phone; const char* deptCode; const char* deptName; const char* course; int sem; };
-            std::vector<SeedStudent> seeds = {
-                {"IIST26CS0001", "ADM-2026-101", "Aarav Sharma", "aarav.sharma@iist.edu", "+91-9847011221", "CS", "Computer Science & Engineering", "B.Tech Computer Science", 6},
-                {"IIST26AI0001", "ADM-2026-102", "Diya Menon", "diya.menon@iist.edu", "+91-9847011222", "AI", "Artificial Intelligence & ML", "B.Tech Artificial Intelligence", 4},
-                {"IIST26ME0001", "ADM-2026-103", "Priya Venkatesh", "priya.v@iist.edu", "+91-9847011223", "DM", "Data Science & Mathematics", "M.Tech Computational Science", 2},
-                {"IIST26SE0001", "ADM-2026-104", "Vikramaditya Rao", "vikram.rao@iist.edu", "+91-9847011224", "SE", "Software Engineering", "M.Tech Software Systems", 3}
-            };
-            std::string stuPass = Security::hashPassword("Student@IIST2026");
-            std::vector<std::string> studentPks;
-            std::vector<std::string> studentUids;
-            for (const auto& s : seeds) {
-                PgResult ru = db_.query(
-                    "INSERT INTO users (username, email, full_name, phone, password_hash, role_id, account_status) "
-                    "SELECT $1, $2, $3, $4, $5, id, 'ACTIVE' FROM roles WHERE code = 'STUDENT' RETURNING id::text AS id",
-                    {s.sid, s.email, s.name, s.phone, stuPass}
-                );
-                std::string uid = ru.getByName(0, "id");
-                PgResult rs = db_.query(
-                    "INSERT INTO students (user_id, student_id, admission_number, department_code, department_name, course, academic_year, semester, created_by) "
-                    "VALUES ($1::uuid, $2, $3, $4, $5, $6, '26', $7, $8::uuid) RETURNING id::text AS id",
-                    {uid, s.sid, s.adm, s.deptCode, s.deptName, s.course, std::to_string(s.sem), adminUid}
-                );
-                db_.query(
-                    "INSERT INTO student_id_sequences (academic_year, department_code, last_seq) VALUES ('26', $1, 1) "
-                    "ON CONFLICT (academic_year, department_code) DO UPDATE SET last_seq = GREATEST(student_id_sequences.last_seq, 1)",
-                    {s.deptCode}
-                );
-                studentUids.push_back(uid);
-                studentPks.push_back(rs.getByName(0, "id"));
+    bool databaseReady() {
+        try {
+            if (production_ && db_.query(
+                "SELECT 1 FROM librarypro_schema_migrations WHERE version = 4").rows() != 1) {
+                return false;
             }
-
-            // Seed initial circulation transactions (1 active loan for Aarav, 1 overdue loan + fine for Priya)
-            PgResult cp1 = db_.query("SELECT id::text AS id, book_id::text AS bid FROM book_copies WHERE book_id = 'b0000001-0000-0000-0000-000000000001' AND status = 'AVAILABLE' LIMIT 1");
-            if (cp1.rows() > 0 && !studentPks.empty()) {
-                std::string cid = cp1.getByName(0, "id");
-                std::string bid = cp1.getByName(0, "bid");
-                db_.query("UPDATE book_copies SET status = 'LOANED' WHERE id = $1::uuid", {cid});
-                db_.query(
-                    "INSERT INTO issue_transactions (loan_number, book_id, copy_id, student_id, issued_by, issue_date, due_date, status) "
-                    "VALUES ('LN-2026-1001', $1::uuid, $2::uuid, $3::uuid, $4::uuid, CURRENT_DATE - 5, CURRENT_DATE + 9, 'ACTIVE')",
-                    {bid, cid, studentPks[0], libUid}
-                );
-            }
-
-            PgResult cp2 = db_.query("SELECT id::text AS id, book_id::text AS bid FROM book_copies WHERE book_id = 'b0000001-0000-0000-0000-000000000005' AND status = 'AVAILABLE' LIMIT 1");
-            if (cp2.rows() > 0 && studentPks.size() >= 3) {
-                std::string cid = cp2.getByName(0, "id");
-                std::string bid = cp2.getByName(0, "bid");
-                db_.query("UPDATE book_copies SET status = 'LOANED' WHERE id = $1::uuid", {cid});
-                PgResult iss = db_.query(
-                    "INSERT INTO issue_transactions (loan_number, book_id, copy_id, student_id, issued_by, issue_date, due_date, status) "
-                    "VALUES ('LN-2026-1002', $1::uuid, $2::uuid, $3::uuid, $4::uuid, CURRENT_DATE - 24, CURRENT_DATE - 10, 'OVERDUE') RETURNING id::text AS id",
-                    {bid, cid, studentPks[2], libUid}
-                );
-                std::string issId = iss.getByName(0, "id");
-                db_.query(
-                    "INSERT INTO fines (issue_id, student_id, overdue_days, amount, status) "
-                    "VALUES ($1::uuid, $2::uuid, 10, 50.00, 'OUTSTANDING')",
-                    {issId, studentPks[2]}
-                );
-            }
-
-            // Seed initial reservations
-            if (studentPks.size() >= 2) {
-                db_.query(
-                    "INSERT INTO reservations (book_id, student_id, status, queue_date) "
-                    "VALUES ('b0000001-0000-0000-0000-000000000003'::uuid, $1::uuid, 'QUEUED', CURRENT_DATE - 1)",
-                    {studentPks[1]}
-                );
-                db_.query(
-                    "INSERT INTO reservations (book_id, student_id, status, queue_date, hold_expires_at) "
-                    "VALUES ('b0000001-0000-0000-0000-000000000002'::uuid, $1::uuid, 'HOLD_READY', CURRENT_DATE - 2, CURRENT_DATE + 3)",
-                    {studentPks[0]}
-                );
-            }
-
-            // Initial notifications & audit log
-            createNotification(studentUids[0], "Reservation Ready for Pickup", "Your reservation for 'Introduction to Algorithms' is ready at the Floor 01 desk.", "RESERVATION");
-            createNotification(studentUids[2], "Overdue Book Notice", "Book 'Fundamentals of Heat and Mass Transfer' is 10 days overdue (Fine: INR 50.00).", "OVERDUE");
-            createNotification(adminUid, "Enterprise RBAC Initialized", "PostgreSQL enterprise schema, roles, and 31 academic titles are active.", "SYSTEM");
-
-            db_.query(
-                "INSERT INTO audit_logs (actor_user_id, actor_role, action, entity_type, entity_id, details) "
-                "VALUES ($1::uuid, 'ADMIN', 'SYSTEM_BOOTSTRAP', 'DATABASE', 'librarypro', 'Initialized V003 RBAC accounts, 31 books, and circulation ledger')",
-                {adminUid}
-            );
-
-            tx.commit();
+            db_.query("SELECT b.archived, s.token_hash, it.loan_number, r.student_id "
+                      "FROM books b, sessions s, issue_transactions it, reservations r LIMIT 0");
+            return hasAdministrator();
+        } catch (const std::exception&) {
+            return false;
         }
     }
 
@@ -600,33 +527,29 @@ public:
         std::string identifier = trim(j.getString("identifier"));
         if (identifier.empty()) return jsonError(400, "Bad Request", "VALIDATION_ERROR", "Email or Student ID is required.");
 
-        PgResult r = db_.query(
-            "SELECT u.id::text AS uid, u.email, u.full_name FROM users u "
-            "LEFT JOIN students st ON st.user_id = u.id "
-            "WHERE LOWER(u.email) = LOWER($1) OR LOWER(u.username) = LOWER($1) OR LOWER(COALESCE(st.student_id, '')) = LOWER($1) LIMIT 1",
-            {identifier}
-        );
-
-        if (r.rows() == 0) {
-            return jsonOk("{\"data\":{\"accepted\":true,\"message\":\"If an account matches that identifier, a password reset token has been generated.\",\"smtpConfigured\":false}}");
+        if (!infra::ResetMailer::configured()) {
+            return jsonOk(R"({"data":{"accepted":true,"message":"Contact the Library Administrator to request a password reset."}})");
         }
 
-        std::string uid = r.getByName(0, "uid");
-        std::string rawReset = Security::randomHex(16);
-        std::string hashReset = Security::sha256Hex(rawReset);
-        db_.query(
-            "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) "
-            "VALUES ($1::uuid, $2, CURRENT_TIMESTAMP + interval '30 minutes')",
-            {uid, hashReset}
-        );
-        AuthContext sys; sys.userId = uid; sys.roleCode = "SYSTEM";
-        logAudit(sys, "PASSWORD_RESET_REQUESTED", "USER", uid, "Issued 30-minute reset token");
-
-        std::ostringstream ss;
-        ss << "{\"data\":{\"accepted\":true,\"smtpConfigured\":false,"
-           << "\"message\":\"No outbound SMTP server is configured in this local deployment. Use the one-time reset token below within 30 minutes or contact an Administrator.\","
-           << "\"resetToken\":\"" << esc(rawReset) << "\"}}";
-        return jsonOk(ss.str());
+        auto account = db_.query(
+            "SELECT u.id::text, u.email FROM users u "
+            "LEFT JOIN students st ON st.user_id = u.id "
+            "LEFT JOIN librarians lb ON lb.user_id = u.id "
+            "WHERE u.account_status = 'ACTIVE' AND (LOWER(u.email) = LOWER($1) OR "
+            "LOWER(u.username) = LOWER($1) OR LOWER(st.student_id) = LOWER($1) OR "
+            "LOWER(lb.librarian_id) = LOWER($1)) LIMIT 1", {identifier});
+        if (account.rows() != 0) {
+            const auto token = Security::randomHex();
+            const auto hash = Security::sha256Hex(token);
+            db_.query("INSERT INTO password_reset_tokens (user_id, token_hash, expires_at) "
+                      "VALUES ($1::uuid, $2, CURRENT_TIMESTAMP + interval '30 minutes')",
+                      {account.get(0, 0), hash});
+            if (!infra::ResetMailer::send(account.get(0, 1), token)) {
+                db_.query("DELETE FROM password_reset_tokens WHERE token_hash = $1", {hash});
+                std::cerr << "Password reset email delivery failed\n";
+            }
+        }
+        return jsonOk(R"({"data":{"accepted":true,"message":"If the account matches, a reset token will be emailed to its registered address."}})");
     }
 
     ApiReply resetPassword(const std::string& body) {
@@ -646,11 +569,10 @@ public:
         if (r.rows() == 0) {
             return jsonError(400, "Bad Request", "INVALID_TOKEN", "Reset token is invalid or has expired.");
         }
-        std::string tid = r.getByName(0, "tid");
         std::string uid = r.getByName(0, "uid");
         std::string newHash = Security::hashPassword(newPass);
         db_.query("UPDATE users SET password_hash = $1, must_change_password = FALSE, updated_at = CURRENT_TIMESTAMP WHERE id = $2::uuid", {newHash, uid});
-        db_.query("UPDATE password_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE id = $1::uuid", {tid});
+        db_.query("UPDATE password_reset_tokens SET used_at = CURRENT_TIMESTAMP WHERE user_id = $1::uuid AND used_at IS NULL", {uid});
         db_.query("DELETE FROM sessions WHERE user_id = $1::uuid", {uid});
         tx.commit();
         return jsonOk("{\"data\":{\"reset\":true}}");

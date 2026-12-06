@@ -2,8 +2,7 @@
 -- LibraryPro PostgreSQL Schema Migration
 -- Milestone 1 Catalog & Infrastructure Schema
 
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+-- gen_random_uuid() is built into the supported PostgreSQL versions (13+).
 
 -- Enum types for physical copy status and conditions
 DO $$ BEGIN

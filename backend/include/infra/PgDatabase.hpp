@@ -9,6 +9,15 @@
 
 namespace librarypro::infra {
 
+struct PgUnavailable : std::runtime_error {
+    PgUnavailable() : std::runtime_error("PostgreSQL connection unavailable") {}
+};
+
+struct PgQueryError : std::runtime_error {
+    explicit PgQueryError(const char* state)
+        : std::runtime_error(state ? state : "unknown") {}
+};
+
 struct PgResult {
     PGresult* res{nullptr};
     PgResult() = default;
@@ -58,46 +67,44 @@ struct PgResult {
 class PgDatabase {
 private:
     std::string connInfo_;
+    bool production_;
+    bool inTransaction_{false};
     PGconn* conn_{nullptr};
     std::recursive_mutex mutex_;
 
     void ensureConnectedLocked() {
         if (conn_ && PQstatus(conn_) == CONNECTION_OK) return;
+        if (inTransaction_) throw PgUnavailable();
         if (conn_) {
             PQfinish(conn_);
             conn_ = nullptr;
         }
-        conn_ = PQconnectdb(connInfo_.c_str());
+        const char* keywords[] = {"host", "user", "dbname", "connect_timeout", "sslmode", "gssencmode", nullptr};
+        const char* values[] = {
+            std::getenv("PGHOST") ? nullptr : "127.0.0.1",
+            std::getenv("PGUSER") ? nullptr : "postgres",
+            connInfo_.empty() && !std::getenv("PGDATABASE") ? "librarypro" : connInfo_.c_str(),
+            "5", production_ ? "verify-full" : nullptr, production_ ? "disable" : nullptr, nullptr
+        };
+        conn_ = PQconnectdbParams(keywords, values, 1);
         if (!conn_ || PQstatus(conn_) != CONNECTION_OK) {
-            std::string err = conn_ ? PQerrorMessage(conn_) : "PQconnectdb returned null";
             if (conn_) { PQfinish(conn_); conn_ = nullptr; }
-            throw std::runtime_error("PostgreSQL connection error: " + err);
+            throw PgUnavailable();
+        }
+        PgResult timeout(PQexec(conn_, "SET statement_timeout = '5s'"));
+        if (!timeout.res || PQresultStatus(timeout.res) != PGRES_COMMAND_OK) {
+            PQfinish(conn_);
+            conn_ = nullptr;
+            throw PgUnavailable();
         }
     }
 
 public:
-    static std::string buildDefaultConnInfo() {
-        if (const char* url = std::getenv("DATABASE_URL"); url && *url) {
-            return std::string(url);
+    explicit PgDatabase(bool production) : production_(production) {
+        if (const char* url = std::getenv("DATABASE_URL")) connInfo_ = url;
+        if (production_ && !connInfo_.starts_with("postgresql://") && !connInfo_.starts_with("postgres://")) {
+            throw std::runtime_error("A PostgreSQL DATABASE_URL is required");
         }
-        auto envOr = [](const char* name, const char* fallback) -> std::string {
-            const char* val = std::getenv(name);
-            return (val && *val) ? std::string(val) : std::string(fallback);
-        };
-        std::string info = "host=" + envOr("PGHOST", "127.0.0.1") +
-                           " port=" + envOr("PGPORT", "5432") +
-                           " dbname=" + envOr("PGDATABASE", "librarypro") +
-                           " user=" + envOr("PGUSER", "postgres");
-        if (const char* pw = std::getenv("PGPASSWORD"); pw && *pw) {
-            info += " password=" + std::string(pw);
-        }
-        return info;
-    }
-
-    explicit PgDatabase(std::string connInfo = "")
-        : connInfo_(connInfo.empty() ? buildDefaultConnInfo() : std::move(connInfo)) {
-        std::lock_guard<std::recursive_mutex> lock(mutex_);
-        ensureConnectedLocked();
     }
 
     ~PgDatabase() {
@@ -113,37 +120,23 @@ public:
         ptrs.reserve(params.size());
         for (const auto& p : params) ptrs.push_back(p.c_str());
 
-        PGresult* raw = PQexecParams(
+        PgResult result(PQexecParams(
             conn_, sql.c_str(),
             static_cast<int>(params.size()),
             nullptr,
             params.empty() ? nullptr : ptrs.data(),
             nullptr, nullptr, 0
-        );
-        if (!raw) {
-            throw std::runtime_error("PostgreSQL query returned null");
-        }
-        ExecStatusType st = PQresultStatus(raw);
+        ));
+        if (!result.res || PQstatus(conn_) != CONNECTION_OK) throw PgUnavailable();
+        ExecStatusType st = PQresultStatus(result.res);
         if (st != PGRES_TUPLES_OK && st != PGRES_COMMAND_OK) {
-            std::string msg = PQresultErrorMessage(raw);
-            PQclear(raw);
-            throw std::runtime_error(msg);
+            throw PgQueryError(PQresultErrorField(result.res, PG_DIAG_SQLSTATE));
         }
-        return PgResult(raw);
+        return result;
     }
 
     void exec(const std::string& sql) {
-        std::lock_guard<std::recursive_mutex> lock(mutex_);
-        ensureConnectedLocked();
-        PGresult* raw = PQexec(conn_, sql.c_str());
-        if (!raw) throw std::runtime_error("PQexec returned null");
-        ExecStatusType st = PQresultStatus(raw);
-        if (st != PGRES_COMMAND_OK && st != PGRES_TUPLES_OK) {
-            std::string msg = PQresultErrorMessage(raw);
-            PQclear(raw);
-            throw std::runtime_error(msg);
-        }
-        PQclear(raw);
+        query(sql);
     }
 
     class Transaction {
@@ -153,11 +146,13 @@ public:
     public:
         explicit Transaction(PgDatabase& db) : db_(db), lock_(db.mutex()) {
             db_.exec("BEGIN");
+            db_.inTransaction_ = true;
         }
         ~Transaction() {
             if (!committed_) {
                 try { db_.exec("ROLLBACK"); } catch (...) {}
             }
+            db_.inTransaction_ = false;
         }
         void commit() {
             db_.exec("COMMIT");

@@ -3,6 +3,7 @@
   "outputDirectory": "public",
   "cleanUrls": true,
   "rewrites": [
+    { "source": "/api/:path*", "destination": "https://librarypro-api.example.invalid/api/:path*" },
     { "source": "/login", "destination": "/portal" },
     { "source": "/login/", "destination": "/portal" },
     { "source": "/dashboard", "destination": "/portal" },

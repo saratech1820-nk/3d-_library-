@@ -114,8 +114,7 @@
               const box = bd.querySelector('#fpResult');
               box.hidden = false;
               box.className = 'ent-alert ent-alert-info';
-              box.innerHTML = `<p style="margin:0;">${esc(d.message)}</p>${d.resetToken ? `<p style="margin:6px 0 0;font-family:var(--ent-mono);font-size:.78rem;">Token: <strong>${esc(d.resetToken)}</strong></p>` : ''}`;
-              if (d.resetToken) bd.querySelector('#fpToken').value = d.resetToken;
+              box.innerHTML = `<p style="margin:0;">${esc(d.message)}</p>`;
               bd.querySelector('#forgotStep2').hidden = false;
             } catch (err) {
               toast(err.message, 'error');

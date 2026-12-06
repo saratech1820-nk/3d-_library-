@@ -6,6 +6,7 @@
 
   async function request(method, path, body) {
     const opts = { method, credentials: 'same-origin', headers: {} };
+    if (method !== 'GET') opts.headers['X-LibraryPro-Request'] = '1';
     if (body !== undefined) {
       opts.headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(body);

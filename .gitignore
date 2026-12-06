@@ -2,10 +2,13 @@
 .env
 .env.local
 .env.*.local
+.env.*
+!.env.example
 
 # Build & binary artifacts
 backend/bin/*.exe
 backend/bin/*.o
+/build/
 database/pgdata/
 *.log
 

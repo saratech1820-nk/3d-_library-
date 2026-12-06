@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: librarypro-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/ready
+    envVars:
+      - key: LP_PRODUCTION
+        value: "true"
+      - key: DATABASE_URL
+        sync: false
+      - key: LP_ALLOWED_ORIGINS
+        sync: false
+      - key: LP_BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: LP_BOOTSTRAP_ADMIN_PASSWORD
+        sync: false

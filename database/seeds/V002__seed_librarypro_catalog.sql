@@ -15,33 +15,33 @@ INSERT INTO library_floors (id, floor_number, name, description) VALUES
 ON CONFLICT (floor_number) DO NOTHING;
 
 INSERT INTO library_sections (id, floor_id, code, name, color_code) VALUES
-('s0000001-0000-0000-0000-000000000001', 'f0000001-0000-0000-0000-000000000001', 'CS', 'Computer Science Wing', '#3166B0'),
-('s0000001-0000-0000-0000-000000000002', 'f0000001-0000-0000-0000-000000000001', 'ME', 'Mechanical Engineering Wing', '#C6A36B'),
-('s0000001-0000-0000-0000-000000000003', 'f0000001-0000-0000-0000-000000000001', 'MA', 'Mathematical Sciences Gallery', '#2A7B62'),
-('s0000001-0000-0000-0000-000000000004', 'f0000001-0000-0000-0000-000000000001', 'RF', 'Rare & Reference Rotunda', '#8B263E')
+('e0000001-0000-0000-0000-000000000001', 'f0000001-0000-0000-0000-000000000001', 'CS', 'Computer Science Wing', '#3166B0'),
+('e0000001-0000-0000-0000-000000000002', 'f0000001-0000-0000-0000-000000000001', 'ME', 'Mechanical Engineering Wing', '#C6A36B'),
+('e0000001-0000-0000-0000-000000000003', 'f0000001-0000-0000-0000-000000000001', 'MA', 'Mathematical Sciences Gallery', '#2A7B62'),
+('e0000001-0000-0000-0000-000000000004', 'f0000001-0000-0000-0000-000000000001', 'RF', 'Rare & Reference Rotunda', '#8B263E')
 ON CONFLICT (floor_id, code) DO NOTHING;
 
 -- Insert 16 Shelving units (CS-A01..A04, ME-B01..B04, MA-C01..C04, RF-D01..D04)
 INSERT INTO shelves (code, section_id, name, x_coord, y_coord, z_coord) VALUES
-('CS-A01', 's0000001-0000-0000-0000-000000000001', 'Algorithms & Data Structures A01', -12.0, 0.0, -10.0),
-('CS-A02', 's0000001-0000-0000-0000-000000000001', 'Artificial Intelligence & ML A02', -8.0, 0.0, -10.0),
-('CS-A03', 's0000001-0000-0000-0000-000000000001', 'Computer Systems & Networks A03', -4.0, 0.0, -10.0),
-('CS-A04', 's0000001-0000-0000-0000-000000000001', 'Programming Languages & OOP A04', 0.0, 0.0, -10.0),
+('CS-A01', 'e0000001-0000-0000-0000-000000000001', 'Algorithms & Data Structures A01', -12.0, 0.0, -10.0),
+('CS-A02', 'e0000001-0000-0000-0000-000000000001', 'Artificial Intelligence & ML A02', -8.0, 0.0, -10.0),
+('CS-A03', 'e0000001-0000-0000-0000-000000000001', 'Computer Systems & Networks A03', -4.0, 0.0, -10.0),
+('CS-A04', 'e0000001-0000-0000-0000-000000000001', 'Programming Languages & OOP A04', 0.0, 0.0, -10.0),
 
-('ME-B01', 's0000001-0000-0000-0000-000000000002', 'Thermodynamics & Heat Transfer B01', -12.0, 0.0, -4.0),
-('ME-B02', 's0000001-0000-0000-0000-000000000002', 'Fluid Dynamics & Aerodynamics B02', -8.0, 0.0, -4.0),
-('ME-B03', 's0000001-0000-0000-0000-000000000002', 'Robotics & Control Systems B03', -4.0, 0.0, -4.0),
-('ME-B04', 's0000001-0000-0000-0000-000000000002', 'Materials Science & Mechanics B04', 0.0, 0.0, -4.0),
+('ME-B01', 'e0000001-0000-0000-0000-000000000002', 'Thermodynamics & Heat Transfer B01', -12.0, 0.0, -4.0),
+('ME-B02', 'e0000001-0000-0000-0000-000000000002', 'Fluid Dynamics & Aerodynamics B02', -8.0, 0.0, -4.0),
+('ME-B03', 'e0000001-0000-0000-0000-000000000002', 'Robotics & Control Systems B03', -4.0, 0.0, -4.0),
+('ME-B04', 'e0000001-0000-0000-0000-000000000002', 'Materials Science & Mechanics B04', 0.0, 0.0, -4.0),
 
-('MA-C01', 's0000001-0000-0000-0000-000000000003', 'Linear Algebra & Matrix Theory C01', 4.0, 0.0, -10.0),
-('MA-C02', 's0000001-0000-0000-0000-000000000003', 'Probability & Stochastic Models C02', 8.0, 0.0, -10.0),
-('MA-C03', 's0000001-0000-0000-0000-000000000003', 'Multivariable Calculus & Analysis C03', 12.0, 0.0, -10.0),
-('MA-C04', 's0000001-0000-0000-0000-000000000003', 'Differential Equations & Topology C04', 16.0, 0.0, -10.0),
+('MA-C01', 'e0000001-0000-0000-0000-000000000003', 'Linear Algebra & Matrix Theory C01', 4.0, 0.0, -10.0),
+('MA-C02', 'e0000001-0000-0000-0000-000000000003', 'Probability & Stochastic Models C02', 8.0, 0.0, -10.0),
+('MA-C03', 'e0000001-0000-0000-0000-000000000003', 'Multivariable Calculus & Analysis C03', 12.0, 0.0, -10.0),
+('MA-C04', 'e0000001-0000-0000-0000-000000000003', 'Differential Equations & Topology C04', 16.0, 0.0, -10.0),
 
-('RF-D01', 's0000001-0000-0000-0000-000000000004', 'Engineering Handbooks & Codes D01', 4.0, 0.0, -4.0),
-('RF-D02', 's0000001-0000-0000-0000-000000000004', 'IEEE & ACM Proceedings D02', 8.0, 0.0, -4.0),
-('RF-D03', 's0000001-0000-0000-0000-000000000004', 'Science Encyclopedias D03', 12.0, 0.0, -4.0),
-('RF-D04', 's0000001-0000-0000-0000-000000000004', 'Special Collections & Archives D04', 16.0, 0.0, -4.0)
+('RF-D01', 'e0000001-0000-0000-0000-000000000004', 'Engineering Handbooks & Codes D01', 4.0, 0.0, -4.0),
+('RF-D02', 'e0000001-0000-0000-0000-000000000004', 'IEEE & ACM Proceedings D02', 8.0, 0.0, -4.0),
+('RF-D03', 'e0000001-0000-0000-0000-000000000004', 'Science Encyclopedias D03', 12.0, 0.0, -4.0),
+('RF-D04', 'e0000001-0000-0000-0000-000000000004', 'Special Collections & Archives D04', 16.0, 0.0, -4.0)
 ON CONFLICT (code) DO NOTHING;
 
 -- Insert sample shelf positions

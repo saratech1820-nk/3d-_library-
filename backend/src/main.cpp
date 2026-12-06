@@ -13,6 +13,10 @@
 #include <chrono>
 #include <deque>
 #include <cstdlib>
+#include <atomic>
+#include <charconv>
+#include <string_view>
+#include <optional>
 
 #ifdef _WIN32
   #ifndef WIN32_LEAN_AND_MEAN
@@ -20,15 +24,20 @@
   #endif
   #include <winsock2.h>
   #include <ws2tcpip.h>
-  #pragma comment(lib, "ws2_32.lib")
+  using socket_length_t = int;
   using socket_t = SOCKET;
   #define ISVALIDSOCKET(s) ((s) != INVALID_SOCKET)
   #define CLOSESOCKET(s) closesocket(s)
 #else
   #include <sys/types.h>
   #include <sys/socket.h>
+  #include <sys/time.h>
   #include <netinet/in.h>
+  #include <arpa/inet.h>
+  #include <csignal>
   #include <unistd.h>
+  using socket_length_t = socklen_t;
+  constexpr int INVALID_SOCKET = -1;
   using socket_t = int;
   #define ISVALIDSOCKET(s) ((s) >= 0)
   #define CLOSESOCKET(s) close(s)
@@ -41,19 +50,13 @@ namespace librarypro::http {
 struct HttpRequest {
     std::string method;
     std::string path;
-    std::string query;
     std::string body;
-    std::string clientIp{"127.0.0.1"};
     std::unordered_map<std::string, std::string> headers;
     std::unordered_map<std::string, std::string> queryParams;
 
     std::string getHeaderCI(const std::string& lowerName) const {
-        for (const auto& [k, v] : headers) {
-            std::string lk = k;
-            for (auto& c : lk) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            if (lk == lowerName) return v;
-        }
-        return "";
+        const auto it = headers.find(lowerName);
+        return it == headers.end() ? "" : it->second;
     }
 
     std::string getSessionToken() const {
@@ -61,14 +64,14 @@ struct HttpRequest {
         if (auth.rfind("Bearer ", 0) == 0 || auth.rfind("bearer ", 0) == 0) {
             return auth.substr(7);
         }
-        std::string cookie = getHeaderCI("cookie");
-        size_t pos = cookie.find("lp_session=");
-        if (pos != std::string::npos) {
-            pos += 11;
-            size_t end = cookie.find(';', pos);
-            std::string val = (end == std::string::npos) ? cookie.substr(pos) : cookie.substr(pos, end - pos);
-            while (!val.empty() && val.back() == ' ') val.pop_back();
-            return val;
+        std::istringstream cookies(getHeaderCI("cookie"));
+        std::string cookie;
+        while (std::getline(cookies, cookie, ';')) {
+            const auto begin = cookie.find_first_not_of(" \t");
+            if (begin != std::string::npos && cookie.compare(begin, 11, "lp_session=") == 0) {
+                const auto end = cookie.find_last_not_of(" \t");
+                return cookie.substr(begin + 11, end - begin - 10);
+            }
         }
         return "";
     }
@@ -91,7 +94,7 @@ struct HttpResponse {
         headers.emplace_back(k, v);
     }
 
-    [[nodiscard]] std::string toString() const {
+    [[nodiscard]] std::string toString(bool headOnly) const {
         std::ostringstream ss;
         ss << "HTTP/1.1 " << statusCode << " " << statusText << "\r\n";
         for (const auto& [k, v] : headers) {
@@ -100,17 +103,19 @@ struct HttpResponse {
         ss << "Content-Length: " << body.size() << "\r\n";
         ss << "Connection: close\r\n";
         ss << "\r\n";
-        ss << body;
+        if (!headOnly) ss << body;
         return ss.str();
     }
 };
 
-static std::string urlDecode(const std::string& s) {
+static std::string urlDecode(const std::string& s, bool form = false) {
     std::string out;
     out.reserve(s.size());
     for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '+') out.push_back(' ');
-        else if (s[i] == '%' && i + 2 < s.size()) {
+        if (form && s[i] == '+') out.push_back(' ');
+        else if (s[i] == '%' && i + 2 < s.size() &&
+                 std::isxdigit(static_cast<unsigned char>(s[i + 1])) &&
+                 std::isxdigit(static_cast<unsigned char>(s[i + 2]))) {
             try {
                 int v = std::stoi(s.substr(i + 1, 2), nullptr, 16);
                 out.push_back(static_cast<char>(v));
@@ -134,30 +139,51 @@ private:
     socket_t serverSocket_{INVALID_SOCKET};
     std::shared_ptr<services::EnterpriseBackend> backend_;
     std::string publicDir_;
-    bool running_{false};
+    std::atomic_size_t activeClients_{0};
+    bool production_;
+    std::vector<std::string> allowedOrigins_;
     std::mutex rateMutex_;
     std::unordered_map<std::string, RateBucket> rateBuckets_;
 
-    bool isRateLimited(const std::string& key, size_t maxHits, int windowSeconds) {
-        std::lock_guard<std::mutex> lock(rateMutex_);
-        auto now = std::chrono::steady_clock::now();
-        auto cutoff = now - std::chrono::seconds(windowSeconds);
-        auto& q = rateBuckets_[key].hits;
-        while (!q.empty() && q.front() < cutoff) q.pop_front();
-        return q.size() >= maxHits;
+    bool allowAuthAttempt(const std::string& action, const HttpRequest& req, size_t maxHits) {
+        auto json = infra::JsonParser::parse(req.body);
+        auto identifier = json.getString("identifier");
+        if (identifier.empty()) identifier = json.getString("email");
+        if (identifier.empty()) identifier = json.getString("username");
+        auto start = identifier.find_first_not_of(" \t\r\n");
+        if (start == std::string::npos) identifier.clear();
+        else identifier = identifier.substr(start, identifier.find_last_not_of(" \t\r\n") - start + 1);
+        for (auto& c : identifier) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const auto key = action + ":" + infra::Security::sha256Hex(identifier);
+        std::lock_guard lock(rateMutex_);
+        const auto now = std::chrono::steady_clock::now();
+        const auto cutoff = now - std::chrono::minutes(5);
+        if (rateBuckets_.size() >= 8192 && !rateBuckets_.contains(key)) {
+            std::erase_if(rateBuckets_, [&](const auto& entry) { return entry.second.hits.back() <= cutoff; });
+            if (rateBuckets_.size() >= 8192) return false;
+        }
+        auto& hits = rateBuckets_[key].hits;
+        while (!hits.empty() && hits.front() <= cutoff) hits.pop_front();
+        if (hits.size() >= maxHits) return false;
+        hits.push_back(now);
+        return true;
     }
 
-    void recordRateHit(const std::string& key) {
-        std::lock_guard<std::mutex> lock(rateMutex_);
-        rateBuckets_[key].hits.push_back(std::chrono::steady_clock::now());
+    bool validMutation(const HttpRequest& req) const {
+        // Browsers cannot send this header from another origin without a CORS preflight.
+        if (req.getHeaderCI("x-librarypro-request") != "1") return false;
+        const auto site = req.getHeaderCI("sec-fetch-site");
+        if (!site.empty() && site != "same-origin" && site != "none") return false;
+        const auto origin = req.getHeaderCI("origin");
+        if (origin.empty()) return true;
+        if (!allowedOrigins_.empty()) {
+            return std::find(allowedOrigins_.begin(), allowedOrigins_.end(), origin) != allowedOrigins_.end();
+        }
+        const auto host = req.getHeaderCI("host");
+        return origin == "http://" + host || origin == "https://" + host;
     }
 
-    void clearRateHits(const std::string& key) {
-        std::lock_guard<std::mutex> lock(rateMutex_);
-        rateBuckets_.erase(key);
-    }
-
-    static void applySecurityHeaders(HttpResponse& res, const HttpRequest& req) {
+    void applySecurityHeaders(HttpResponse& res, const HttpRequest& req) {
         res.setHeader("X-Content-Type-Options", "nosniff");
         res.setHeader("X-Frame-Options", "SAMEORIGIN");
         res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -174,7 +200,7 @@ private:
             "form-action 'self'");
 
         const char* forceSecure = std::getenv("LP_COOKIE_SECURE");
-        bool isHttps = (forceSecure && std::string(forceSecure) == "true") ||
+        bool isHttps = production_ || (forceSecure && std::string(forceSecure) == "true") ||
                        req.getHeaderCI("x-forwarded-proto") == "https";
         if (isHttps) {
             for (auto& [hk, hv] : res.headers) {
@@ -243,7 +269,7 @@ private:
             auto targetCanon = std::filesystem::weakly_canonical(publicDir_ + path, ec);
             auto baseStr = baseCanon.generic_string();
             auto targetStr = targetCanon.generic_string();
-            if (ec || targetStr.rfind(baseStr, 0) != 0) {
+            if (ec || targetStr.rfind(baseStr + "/", 0) != 0) {
                 res.statusCode = 403;
                 res.statusText = "Forbidden";
                 res.setHeader("Content-Type", "text/plain");
@@ -273,6 +299,11 @@ private:
         }
 
         std::streamsize fileSize = file.tellg();
+        if (fileSize < 0) {
+            res.statusCode = 404;
+            res.statusText = "Not Found";
+            return res;
+        }
         res.setHeader("Accept-Ranges", "bytes");
         std::string rangeHeader = req.getHeaderCI("range");
 
@@ -307,20 +338,35 @@ private:
         return res;
     }
 
+    static std::string routeId(const std::string& path, size_t prefix, size_t suffix) {
+        if (path.size() <= prefix + suffix) return "";
+        return path.substr(prefix, path.size() - prefix - suffix);
+    }
+
     HttpResponse routeRequest(const HttpRequest& req) {
         try {
             const std::string& p = req.path;
-            const std::string& m = req.method;
+            const auto m = req.method == "HEAD" ? "GET" : req.method;
+            const bool isApi = p == "/api" || p.starts_with("/api/");
+            if (isApi && m != "GET" && !validMutation(req)) {
+                return toHttpResponse({403, "Forbidden", R"({"error":{"code":"CSRF_REJECTED","message":"Request origin or API header is invalid."}})", {}});
+            }
             std::string token = req.getSessionToken();
             auto qp = [&](const std::string& key) -> std::string {
                 auto it = req.queryParams.find(key);
                 return it != req.queryParams.end() ? it->second : "";
             };
 
-            if (p == "/api/v1/health") {
-                return toHttpResponse(services::ApiReply{200, "OK", "{\"status\":\"UP\",\"database\":\"PostgreSQL 18\",\"engine\":\"LibraryPro C++20\"}", {}});
+            if (p == "/api/v1/health" && m == "GET") {
+                return toHttpResponse({200, "OK", R"({"status":"UP","engine":"LibraryPro C++20"})", {}});
             }
-            if (p == "/api/v1/library/floors/1/scene") {
+            if (p == "/api/v1/ready" && m == "GET") {
+                if (!backend_->databaseReady()) {
+                    return toHttpResponse({503, "Service Unavailable", R"({"status":"DOWN","database":"unavailable"})", {}});
+                }
+                return toHttpResponse({200, "OK", R"({"status":"UP","database":"ready"})", {}});
+            }
+            if (p == "/api/v1/library/floors/1/scene" && m == "GET") {
                 return toHttpResponse(services::ApiReply{200, "OK", R"({"floor":{"id":"f0000001-0000-0000-0000-000000000001","number":1,"name":"Floor 01 — Engineering & Science Commons","sections":[{"code":"CS","name":"Computer Science & Programming Wing","color":"#233b2e","shelves":["CS-A01","CS-A02","CS-A03","CS-A04"]},{"code":"AI","name":"Artificial Intelligence & ML Gallery","color":"#3a3454","shelves":["AI-B01","AI-B02"]},{"code":"DM","name":"Data Science & Mathematics Gallery","color":"#2f4552","shelves":["DM-C01","DM-C02","ME-B01"]},{"code":"SE","name":"Software Engineering & Technology Wing","color":"#5b4b25","shelves":["SE-D01","SE-D02"]}]}})", {}});
             }
 
@@ -334,33 +380,27 @@ private:
                 return toHttpResponse(backend_->getBooks(qp("q"), qp("category"), incArch));
             }
             if (p.rfind("/api/v1/books/", 0) == 0 && m == "GET") {
-                return toHttpResponse(backend_->getBookById(p.substr(14)));
+                return toHttpResponse(backend_->getBookById(p.substr(std::string_view("/api/v1/books/").size())));
             }
 
             // Auth endpoints with sliding-window brute-force protection
             if (p == "/api/v1/auth/login" && m == "POST") {
-                std::string rlKey = "login:" + req.clientIp;
-                if (isRateLimited(rlKey, 10, 300)) {
+                if (!allowAuthAttempt("login", req, 10)) {
                     HttpResponse r = toHttpResponse(services::ApiReply{429, "Too Many Requests",
-                        "{\"error\":{\"code\":\"RATE_LIMITED\",\"message\":\"Too many failed sign-in attempts. Please wait 5 minutes and try again.\"}}", {}});
+                        "{\"error\":{\"code\":\"RATE_LIMITED\",\"message\":\"Too many sign-in attempts. Please wait 5 minutes and try again.\"}}", {}});
                     r.setHeader("Retry-After", "300");
                     return r;
                 }
-                auto reply = backend_->login(req.body);
-                if (reply.status == 200) clearRateHits(rlKey);
-                else if (reply.status == 401 || reply.status == 403) recordRateHit(rlKey);
-                return toHttpResponse(reply);
+                return toHttpResponse(backend_->login(req.body));
             }
             if (p == "/api/v1/auth/logout" && m == "POST") return toHttpResponse(backend_->logout(token));
             if (p == "/api/v1/auth/forgot-password" && m == "POST") {
-                std::string rlKey = "forgot:" + req.clientIp;
-                if (isRateLimited(rlKey, 5, 300)) {
+                if (!allowAuthAttempt("forgot", req, 5)) {
                     HttpResponse r = toHttpResponse(services::ApiReply{429, "Too Many Requests",
                         "{\"error\":{\"code\":\"RATE_LIMITED\",\"message\":\"Too many password reset requests. Please wait 5 minutes and try again.\"}}", {}});
                     r.setHeader("Retry-After", "300");
                     return r;
                 }
-                recordRateHit(rlKey);
                 return toHttpResponse(backend_->forgotPassword(req.body));
             }
             if (p == "/api/v1/auth/reset-password" && m == "POST") return toHttpResponse(backend_->resetPassword(req.body));
@@ -372,7 +412,7 @@ private:
             if (p == "/api/v1/profile" && m == "PATCH") return toHttpResponse(backend_->updateOwnProfile(ctx, req.body));
             if (p == "/api/v1/notifications" && m == "GET") return toHttpResponse(backend_->getNotifications(ctx));
             if (p.rfind("/api/v1/notifications/", 0) == 0 && p.ends_with("/read") && m == "POST") {
-                std::string nid = p.substr(22, p.size() - 22 - 5);
+                std::string nid = routeId(p, std::string_view("/api/v1/notifications/").size(), std::string_view("/read").size());
                 return toHttpResponse(backend_->markNotificationRead(ctx, nid));
             }
 
@@ -385,7 +425,7 @@ private:
             if (p == "/api/v1/admin/overview" && m == "GET") return toHttpResponse(backend_->adminOverview(ctx));
             if (p == "/api/v1/admin/books" && m == "POST") return toHttpResponse(backend_->adminCreateBook(ctx, req.body));
             if (p.rfind("/api/v1/admin/books/", 0) == 0) {
-                std::string bid = p.substr(20);
+                std::string bid = p.substr(std::string_view("/api/v1/admin/books/").size());
                 if (m == "PATCH") return toHttpResponse(backend_->adminUpdateBook(ctx, bid, req.body));
                 if (m == "DELETE") return toHttpResponse(backend_->adminArchiveBook(ctx, bid));
             }
@@ -393,23 +433,23 @@ private:
             if (p == "/api/v1/admin/students" && m == "POST") return toHttpResponse(backend_->adminCreateStudent(ctx, req.body));
             if (p.rfind("/api/v1/admin/students/", 0) == 0) {
                 if (p.ends_with("/reset-password") && m == "POST") {
-                    std::string sid = p.substr(23, p.size() - 23 - 15);
+                    std::string sid = routeId(p, std::string_view("/api/v1/admin/students/").size(), std::string_view("/reset-password").size());
                     return toHttpResponse(backend_->adminResetStudentPassword(ctx, sid));
                 }
                 if (p.ends_with("/history") && m == "GET") {
-                    std::string sid = p.substr(23, p.size() - 23 - 8);
+                    std::string sid = routeId(p, std::string_view("/api/v1/admin/students/").size(), std::string_view("/history").size());
                     return toHttpResponse(backend_->adminStudentHistory(ctx, sid));
                 }
-                if (m == "PATCH") return toHttpResponse(backend_->adminUpdateStudent(ctx, p.substr(23), req.body));
+                if (m == "PATCH") return toHttpResponse(backend_->adminUpdateStudent(ctx, p.substr(std::string_view("/api/v1/admin/students/").size()), req.body));
             }
             if (p == "/api/v1/admin/librarians" && m == "GET") return toHttpResponse(backend_->adminListLibrarians(ctx));
             if (p == "/api/v1/admin/librarians" && m == "POST") return toHttpResponse(backend_->adminCreateLibrarian(ctx, req.body));
             if (p.rfind("/api/v1/admin/librarians/", 0) == 0) {
                 if (p.ends_with("/reset-password") && m == "POST") {
-                    std::string lid = p.substr(25, p.size() - 25 - 15);
+                    std::string lid = routeId(p, std::string_view("/api/v1/admin/librarians/").size(), std::string_view("/reset-password").size());
                     return toHttpResponse(backend_->adminResetLibrarianPassword(ctx, lid));
                 }
-                if (m == "PATCH") return toHttpResponse(backend_->adminUpdateLibrarian(ctx, p.substr(25), req.body));
+                if (m == "PATCH") return toHttpResponse(backend_->adminUpdateLibrarian(ctx, p.substr(std::string_view("/api/v1/admin/librarians/").size()), req.body));
             }
             if (p == "/api/v1/admin/reports" && m == "GET") return toHttpResponse(backend_->adminReports(ctx));
             if (p == "/api/v1/admin/settings" && m == "GET") return toHttpResponse(backend_->getSettings(ctx));
@@ -427,22 +467,22 @@ private:
             if (p == "/api/v1/librarian/reservations" && m == "GET") return toHttpResponse(backend_->staffListReservations(ctx));
             if (p.rfind("/api/v1/librarian/reservations/", 0) == 0 && m == "POST") {
                 if (p.ends_with("/allocate")) {
-                    std::string rid = p.substr(31, p.size() - 31 - 9);
+                    std::string rid = routeId(p, std::string_view("/api/v1/librarian/reservations/").size(), std::string_view("/allocate").size());
                     return toHttpResponse(backend_->staffManageReservation(ctx, rid, "allocate"));
                 }
                 if (p.ends_with("/cancel")) {
-                    std::string rid = p.substr(31, p.size() - 31 - 7);
+                    std::string rid = routeId(p, std::string_view("/api/v1/librarian/reservations/").size(), std::string_view("/cancel").size());
                     return toHttpResponse(backend_->staffManageReservation(ctx, rid, "cancel"));
                 }
             }
             if (p == "/api/v1/librarian/fines" && m == "GET") return toHttpResponse(backend_->staffListFines(ctx));
             if (p.rfind("/api/v1/librarian/fines/", 0) == 0 && m == "POST") {
                 if (p.ends_with("/pay")) {
-                    std::string fid = p.substr(24, p.size() - 24 - 4);
+                    std::string fid = routeId(p, std::string_view("/api/v1/librarian/fines/").size(), std::string_view("/pay").size());
                     return toHttpResponse(backend_->staffPayFine(ctx, fid, req.body));
                 }
                 if (p.ends_with("/waive")) {
-                    std::string fid = p.substr(24, p.size() - 24 - 6);
+                    std::string fid = routeId(p, std::string_view("/api/v1/librarian/fines/").size(), std::string_view("/waive").size());
                     return toHttpResponse(backend_->staffWaiveFine(ctx, fid, req.body));
                 }
             }
@@ -453,12 +493,12 @@ private:
             if (p == "/api/v1/student/reservations" && m == "GET") return toHttpResponse(backend_->studentReservations(ctx));
             if (p == "/api/v1/student/reservations" && m == "POST") return toHttpResponse(backend_->studentCreateReservation(ctx, req.body));
             if (p.rfind("/api/v1/student/reservations/", 0) == 0 && p.ends_with("/cancel") && m == "POST") {
-                std::string rid = p.substr(29, p.size() - 29 - 7);
+                std::string rid = routeId(p, std::string_view("/api/v1/student/reservations/").size(), std::string_view("/cancel").size());
                 return toHttpResponse(backend_->studentCancelReservation(ctx, rid));
             }
             if (p == "/api/v1/student/fines" && m == "GET") return toHttpResponse(backend_->studentFines(ctx));
 
-            if (p.rfind("/api/", 0) == 0) {
+            if (isApi) {
                 return toHttpResponse(services::ApiReply{404, "Not Found", "{\"error\":{\"code\":\"ENDPOINT_NOT_FOUND\",\"message\":\"Unknown API route\"}}", {}});
             }
 
@@ -495,65 +535,106 @@ private:
             }
 
             return serveStaticFile(req);
-        } catch (const std::exception& ex) {
-            HttpResponse err;
-            err.statusCode = 500;
-            err.statusText = "Internal Server Error";
-            err.setHeader("Content-Type", "application/json; charset=utf-8");
-            err.body = "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"" + infra::JsonParser::escape(ex.what()) + "\"}}";
-            return err;
+        } catch (const infra::PgUnavailable&) {
+            return toHttpResponse({503, "Service Unavailable", R"({"error":{"code":"DATABASE_UNAVAILABLE","message":"Database temporarily unavailable."}})", {}});
+        } catch (const infra::PgQueryError& ex) {
+            std::cerr << "PostgreSQL query failed (SQLSTATE " << ex.what() << ")\n";
+        } catch (const std::exception&) {
+            std::cerr << "Request processing failed\n";
         }
+        return toHttpResponse({500, "Internal Server Error", R"({"error":{"code":"INTERNAL_ERROR","message":"Request processing failed."}})", {}});
+    }
+
+    static std::optional<HttpRequest> readRequest(socket_t client) {
+        constexpr size_t maxHeader = 32768;
+        constexpr size_t maxBody = 4 * 1024 * 1024;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        std::string raw;
+        char buf[8192];
+        auto receive = [&]() {
+            if (std::chrono::steady_clock::now() >= deadline) return false;
+            const auto n = recv(client, buf, sizeof(buf), 0);
+            if (n <= 0) return false;
+            raw.append(buf, static_cast<size_t>(n));
+            return true;
+        };
+
+        size_t headerEnd;
+        while ((headerEnd = raw.find("\r\n\r\n")) == std::string::npos) {
+            if (raw.size() >= maxHeader || !receive()) return std::nullopt;
+        }
+        if (headerEnd > maxHeader) return std::nullopt;
+
+        HttpRequest req;
+        std::istringstream headers(raw.substr(0, headerEnd));
+        std::string line, target, version, extra;
+        std::getline(headers, line);
+        std::istringstream requestLine(line);
+        if (!(requestLine >> req.method >> target >> version) || !target.starts_with('/') ||
+            (version != "HTTP/1.1" && version != "HTTP/1.0") || requestLine >> extra) {
+            return std::nullopt;
+        }
+        const auto q = target.find('?');
+        req.path = urlDecode(target.substr(0, q));
+        if (req.path.size() > 1 && req.path.ends_with('/')) req.path.pop_back();
+        if (q != std::string::npos) {
+            std::istringstream query(target.substr(q + 1));
+            while (std::getline(query, line, '&')) {
+                const auto eq = line.find('=');
+                if (eq != std::string::npos) {
+                    req.queryParams[urlDecode(line.substr(0, eq), true)] = urlDecode(line.substr(eq + 1), true);
+                }
+            }
+        }
+        while (std::getline(headers, line)) {
+            const auto colon = line.find(':');
+            if (colon == std::string::npos || colon == 0) return std::nullopt;
+            std::string key = line.substr(0, colon);
+            for (auto& c : key) {
+                if (std::isspace(static_cast<unsigned char>(c))) return std::nullopt;
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            const auto begin = line.find_first_not_of(" \t\r", colon + 1);
+            const auto end = line.find_last_not_of(" \t\r");
+            const auto value = begin == std::string::npos ? "" : line.substr(begin, end - begin + 1);
+            const auto [it, added] = req.headers.try_emplace(key, value);
+            if (!added) {
+                if (key == "cookie") it->second += "; " + value;
+                else if (key == "content-length" || key == "origin" || key == "host" ||
+                         key == "authorization" || key == "x-librarypro-request") return std::nullopt;
+            }
+        }
+
+        if (req.headers.contains("transfer-encoding")) return std::nullopt;
+        size_t contentLength = 0;
+        if (auto it = req.headers.find("content-length"); it != req.headers.end()) {
+            const auto& value = it->second;
+            const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), contentLength);
+            if (error != std::errc() || end != value.data() + value.size() || contentLength > maxBody) return std::nullopt;
+        }
+        const auto bodyStart = headerEnd + 4;
+        while (raw.size() < bodyStart + contentLength) {
+            if (!receive()) return std::nullopt;
+        }
+        req.body = raw.substr(bodyStart, contentLength);
+        return req;
     }
 
     void handleClient(socket_t clientSocket) {
-        std::string raw;
-        char buf[8192];
-        size_t headerEnd = std::string::npos;
-        size_t contentLength = 0;
+#ifdef _WIN32
+        const DWORD timeout = 5000;
+#else
+        const timeval timeout{5, 0};
+#endif
+        setsockopt(clientSocket, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
+        setsockopt(clientSocket, SOL_SOCKET, SO_SNDTIMEO, reinterpret_cast<const char*>(&timeout), sizeof(timeout));
 
-        while (raw.size() < 4 * 1024 * 1024) {
-            int n = recv(clientSocket, buf, sizeof(buf), 0);
-            if (n <= 0) break;
-            raw.append(buf, n);
-            if (headerEnd == std::string::npos) {
-                headerEnd = raw.find("\r\n\r\n");
-                if (headerEnd != std::string::npos) {
-                    std::string headLower = raw.substr(0, headerEnd);
-                    for (auto& c : headLower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                    size_t clPos = headLower.find("content-length:");
-                    if (clPos != std::string::npos) {
-                        size_t lineEnd = headLower.find("\r\n", clPos);
-                        std::string val = headLower.substr(clPos + 15, lineEnd == std::string::npos ? std::string::npos : lineEnd - (clPos + 15));
-                        try { contentLength = std::stoull(val); } catch (...) { contentLength = 0; }
-                    }
-                }
-            }
-            if (headerEnd != std::string::npos && raw.size() >= headerEnd + 4 + contentLength) {
-                break;
-            }
-        }
-
-        if (raw.empty()) {
-            CLOSESOCKET(clientSocket);
-            return;
-        }
-
-        HttpRequest req = parseRequest(raw, headerEnd, contentLength);
-        sockaddr_in peer{};
-        int peerLen = sizeof(peer);
-        if (getpeername(clientSocket, (sockaddr*)&peer, (socklen_t*)&peerLen) == 0) {
-            char ipBuf[INET_ADDRSTRLEN] = {};
-            if (inet_ntop(AF_INET, &peer.sin_addr, ipBuf, sizeof(ipBuf))) {
-                req.clientIp = ipBuf;
-            }
-        }
-        std::string xff = req.getHeaderCI("x-forwarded-for");
-        if (!xff.empty()) {
-            size_t comma = xff.find(',');
-            req.clientIp = (comma == std::string::npos) ? xff : xff.substr(0, comma);
-        }
+        auto request = readRequest(clientSocket);
+        HttpRequest req = request ? std::move(*request) : HttpRequest{};
         HttpResponse res;
-        if (req.method == "OPTIONS") {
+        if (!request) {
+            res = toHttpResponse({400, "Bad Request", R"({"error":{"code":"BAD_REQUEST","message":"Invalid HTTP request."}})", {}});
+        } else if (req.method == "OPTIONS") {
             res.statusCode = 204;
             res.statusText = "No Content";
         } else {
@@ -561,62 +642,36 @@ private:
         }
         applySecurityHeaders(res, req);
 
-        std::string responseStr = res.toString();
+        const auto response = res.toString(req.method == "HEAD");
         size_t totalSent = 0;
-        while (totalSent < responseStr.size()) {
-            int chunk = static_cast<int>(std::min<size_t>(responseStr.size() - totalSent, 65536));
-            int sent = send(clientSocket, responseStr.data() + totalSent, chunk, 0);
+        while (totalSent < response.size()) {
+            const auto chunk = static_cast<int>(std::min<size_t>(response.size() - totalSent, 65536));
+            const auto sent = send(clientSocket, response.data() + totalSent, chunk, 0);
             if (sent <= 0) break;
-            totalSent += sent;
+            totalSent += static_cast<size_t>(sent);
         }
-        CLOSESOCKET(clientSocket);
-    }
-
-    HttpRequest parseRequest(const std::string& raw, size_t headerEnd, size_t contentLength) {
-        HttpRequest req;
-        std::string head = (headerEnd == std::string::npos) ? raw : raw.substr(0, headerEnd);
-        std::istringstream stream(head);
-        std::string line;
-        if (std::getline(stream, line)) {
-            std::istringstream lineStream(line);
-            std::string fullPath;
-            lineStream >> req.method >> fullPath;
-            size_t qPos = fullPath.find('?');
-            if (qPos != std::string::npos) {
-                req.path = urlDecode(fullPath.substr(0, qPos));
-                req.query = fullPath.substr(qPos + 1);
-                std::istringstream qStream(req.query);
-                std::string param;
-                while (std::getline(qStream, param, '&')) {
-                    size_t eqPos = param.find('=');
-                    if (eqPos != std::string::npos) {
-                        req.queryParams[urlDecode(param.substr(0, eqPos))] = urlDecode(param.substr(eqPos + 1));
-                    }
-                }
-            } else {
-                req.path = urlDecode(fullPath);
-            }
-        }
-        while (std::getline(stream, line) && line != "\r" && !line.empty()) {
-            size_t colon = line.find(':');
-            if (colon != std::string::npos) {
-                std::string k = line.substr(0, colon);
-                std::string v = line.substr(colon + 1);
-                while (!v.empty() && (v.front() == ' ' || v.front() == '\t')) v.erase(0, 1);
-                while (!v.empty() && (v.back() == '\r' || v.back() == ' ')) v.pop_back();
-                req.headers[k] = v;
-            }
-        }
-        if (headerEnd != std::string::npos && raw.size() > headerEnd + 4) {
-            size_t avail = raw.size() - (headerEnd + 4);
-            req.body = raw.substr(headerEnd + 4, contentLength > 0 ? std::min(avail, contentLength) : avail);
-        }
-        return req;
     }
 
 public:
-    PortalServer(int port, std::shared_ptr<services::EnterpriseBackend> backend, std::string publicDir)
-        : port_(port), backend_(std::move(backend)), publicDir_(std::move(publicDir)) {
+    PortalServer(int port, std::shared_ptr<services::EnterpriseBackend> backend, std::string publicDir, bool production)
+        : port_(port), backend_(std::move(backend)), publicDir_(std::move(publicDir)), production_(production) {
+        if (const char* origins = std::getenv("LP_ALLOWED_ORIGINS")) {
+            std::istringstream entries(origins);
+            std::string origin;
+            while (std::getline(entries, origin, ',')) {
+                if (origin.empty()) continue;
+                const auto authority = origin.find("://") + 3;
+                if (!(origin.starts_with("https://") || (!production_ && origin.starts_with("http://"))) ||
+                    authority >= origin.size() || origin.find_first_of("/ \t\r\n?#*@", authority) != std::string::npos) {
+                    throw std::runtime_error("Invalid LP_ALLOWED_ORIGINS entry");
+                }
+                allowedOrigins_.push_back(origin);
+            }
+        }
+        if (production_ && allowedOrigins_.empty()) throw std::runtime_error("LP_ALLOWED_ORIGINS is required");
+#ifndef _WIN32
+        std::signal(SIGPIPE, SIG_IGN);
+#endif
 #ifdef _WIN32
         WSADATA wsa;
         if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) throw std::runtime_error("WSAStartup failed");
@@ -624,7 +679,7 @@ public:
     }
 
     ~PortalServer() {
-        stop();
+        if (ISVALIDSOCKET(serverSocket_)) CLOSESOCKET(serverSocket_);
 #ifdef _WIN32
         WSACleanup();
 #endif
@@ -634,46 +689,45 @@ public:
         serverSocket_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (!ISVALIDSOCKET(serverSocket_)) throw std::runtime_error("Failed to create socket");
         int opt = 1;
+#ifdef _WIN32
+        setsockopt(serverSocket_, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char*)&opt, sizeof(opt));
+#else
         setsockopt(serverSocket_, SOL_SOCKET, SO_REUSEADDR, (const char*)&opt, sizeof(opt));
+#endif
 
         sockaddr_in addr{};
         addr.sin_family = AF_INET;
         addr.sin_addr.s_addr = INADDR_ANY;
         addr.sin_port = htons(port_);
         if (bind(serverSocket_, (sockaddr*)&addr, sizeof(addr)) != 0) {
-            CLOSESOCKET(serverSocket_);
             throw std::runtime_error("Failed to bind port " + std::to_string(port_));
         }
         if (listen(serverSocket_, SOMAXCONN) != 0) {
-            CLOSESOCKET(serverSocket_);
             throw std::runtime_error("Failed to listen on port " + std::to_string(port_));
         }
 
-        running_ = true;
-        std::cout << "=========================================================\n";
-        std::cout << "  LIBRARYPRO C++20 ENTERPRISE & DIGITAL LIBRARY SERVER\n";
-        std::cout << "  Database: PostgreSQL 18 (librarypro) + OpenSSL PBKDF2\n";
-        std::cout << "  Listening on: http://localhost:" << port_ << "\n";
-        std::cout << "  Portals: /  |  /login  |  /admin/dashboard  |  /librarian/dashboard  |  /student/dashboard\n";
-        std::cout << "=========================================================\n" << std::flush;
-
-        while (running_) {
+        std::cout << "LibraryPro listening on 0.0.0.0:" << port_ << std::endl;
+        while (true) {
             sockaddr_in clientAddr{};
-            int clientLen = sizeof(clientAddr);
-            socket_t clientSocket = accept(serverSocket_, (sockaddr*)&clientAddr, (socklen_t*)&clientLen);
-            if (!ISVALIDSOCKET(clientSocket)) {
-                if (!running_) break;
+            socket_length_t clientLen = sizeof(clientAddr);
+            socket_t clientSocket = accept(serverSocket_, (sockaddr*)&clientAddr, &clientLen);
+            if (!ISVALIDSOCKET(clientSocket)) continue;
+            if (activeClients_ >= 64) {
+                CLOSESOCKET(clientSocket);
                 continue;
             }
-            std::thread([this, clientSocket]() { handleClient(clientSocket); }).detach();
-        }
-    }
-
-    void stop() {
-        running_ = false;
-        if (ISVALIDSOCKET(serverSocket_)) {
-            CLOSESOCKET(serverSocket_);
-            serverSocket_ = INVALID_SOCKET;
+            ++activeClients_;
+            try {
+                std::thread([this, clientSocket]() {
+                    try { handleClient(clientSocket); }
+                    catch (const std::exception&) { std::cerr << "HTTP connection failed\n"; }
+                    CLOSESOCKET(clientSocket);
+                    --activeClients_;
+                }).detach();
+            } catch (const std::system_error&) {
+                CLOSESOCKET(clientSocket);
+                --activeClients_;
+            }
         }
     }
 };
@@ -681,19 +735,25 @@ public:
 } // namespace librarypro::http
 
 int main(int argc, char* argv[]) {
-    int port = 8080;
-    if (argc > 1) {
-        try { port = std::stoi(argv[1]); } catch (...) {}
-    }
     try {
+        const char* configuredPort = std::getenv("PORT");
+        const std::string_view value = configuredPort ? configuredPort : (argc > 1 ? argv[1] : "8080");
+        int port;
+        const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), port);
+        if (error != std::errc() || end != value.data() + value.size() || port < 1 || port > 65535) {
+            throw std::runtime_error("PORT must be an integer from 1 to 65535");
+        }
+        const char* env = std::getenv("LP_PRODUCTION");
+        const bool production = env && std::string_view(env) == "true";
         std::string publicDir = "public";
         std::ifstream testRoot("public/index.html");
         if (!testRoot.is_open()) {
             std::ifstream testBackend("backend/public/index.html");
             if (testBackend.is_open()) publicDir = "backend/public";
         }
-        auto backend = std::make_shared<librarypro::services::EnterpriseBackend>();
-        librarypro::http::PortalServer server(port, backend, publicDir);
+        auto backend = std::make_shared<librarypro::services::EnterpriseBackend>(production);
+        backend->bootstrapAdministrator();
+        librarypro::http::PortalServer server(port, backend, publicDir, production);
         server.start();
     } catch (const std::exception& ex) {
         std::cerr << "[CRITICAL ERROR] " << ex.what() << std::endl;
