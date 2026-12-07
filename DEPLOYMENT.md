@@ -32,17 +32,13 @@ Vercel serves `public/`. The browser calls `/api/v1/…` on the frontend origin,
    ```
 
    Before exposing an existing installation, rotate the passwords of any old demonstration accounts and revoke their sessions. Disable accounts you do not need. The current server creates only the initial administrator from operator-supplied values. It uses the existing administrator when one is already active.
-5. In an interactive `psql` session connected to `librarypro` as the database owner, create a dedicated runtime role, set its generated password with the hidden prompt, and grant access after migrations. Repeat the grants if you later add tables or sequences.
+5. With `psql` connected to `librarypro` as the database owner, create the restricted runtime login once after migrations. This role can append audit records and read the migration ledger. Review the grants when changing backend queries.
 
-   ```sql
-   CREATE ROLE librarypro_app LOGIN;
-   \password librarypro_app
-   GRANT CONNECT ON DATABASE librarypro TO librarypro_app;
-   GRANT USAGE ON SCHEMA public TO librarypro_app;
-   GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO librarypro_app;
-   GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO librarypro_app;
-   REVOKE INSERT, UPDATE, DELETE ON librarypro_schema_migrations FROM librarypro_app;
+   ```bash
+   psql -X -f database/runtime-role.sql
    ```
+
+   If the restricted login already exists, skip its creation. In an interactive owner session, run `\password librarypro_app` and enter a unique password at the protected prompt.
 
    Use the same direct endpoint and database with the runtime role and its URL-encoded password. Preserve the URI's connection options. The container installs its CA bundle and enforces `verify-full`. [Neon connection guide](https://neon.com/docs/connect/connect-from-any-app) · [Neon role configuration](https://neon.com/docs/manage/roles#manage-roles-with-sql)
 

@@ -24,13 +24,21 @@ jobs:
           done
           docker exec librarypro-db psql -X -U postgres -d librarypro -f /schema/deploy.sql
           docker exec librarypro-db psql -X -U postgres -d librarypro -f /schema/deploy.sql
+          docker exec librarypro-db psql -X -U postgres -d librarypro -f /schema/runtime-role.sql
+          docker exec librarypro-db psql -X -U librarypro_app -d librarypro -Atc \
+            "SELECT has_column_privilege(current_user, 'audit_logs', 'action', 'INSERT')
+             AND NOT has_any_column_privilege(current_user, 'audit_logs', 'UPDATE')
+             AND NOT has_table_privilege(current_user, 'audit_logs', 'DELETE')
+             AND NOT has_table_privilege(current_user, 'audit_logs', 'TRUNCATE')
+             AND NOT has_column_privilege(current_user, 'users', 'role_id', 'UPDATE')
+             AND NOT has_schema_privilege(current_user, 'public', 'CREATE')" | grep -qx t
       - name: Run the API integration test
         run: |
           export LP_BOOTSTRAP_ADMIN_EMAIL=integration@example.invalid
           export LP_BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$LP_BOOTSTRAP_ADMIN_PASSWORD"
           docker run -d --name librarypro-api --network librarypro-test -p 127.0.0.1:8080:10000 \
-            -e DATABASE_URL='postgresql://postgres@librarypro-db/librarypro?sslmode=disable' \
+            -e DATABASE_URL='postgresql://librarypro_app@librarypro-db/librarypro?sslmode=disable' \
             -e LP_BOOTSTRAP_ADMIN_EMAIL -e LP_BOOTSTRAP_ADMIN_PASSWORD librarypro:test
           python3 tests/integration.py --container librarypro-api
       - name: Show service diagnostics
