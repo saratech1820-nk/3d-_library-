@@ -2,7 +2,7 @@ services:
   - type: web
     name: librarypro-api
     runtime: docker
-    plan: starter
+    plan: free
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/v1/ready
     envVars:

@@ -44,7 +44,7 @@ Vercel serves `public/`. The browser calls `/api/v1/…` on the frontend origin,
 
 ## 2. Deploy the Docker service to Render
 
-1. Push the fixes to a branch in the GitHub repository. In Render choose **New → Blueprint**, connect the repository and select the deployment branch and root `render.yaml`. The Blueprint creates a Docker web service using the Starter plan and sets the health check to `/api/v1/ready`. Render supplies `PORT`, and the binary listens on `0.0.0.0`. [Blueprint reference](https://render.com/docs/blueprint-spec)
+1. Push the fixes to a branch in the GitHub repository. In Render choose **New → Blueprint**, connect the repository and select the deployment branch and root `render.yaml`. The Blueprint creates a Free Docker web service and sets the health check to `/api/v1/ready`. Render supplies `PORT`, and the binary listens on `0.0.0.0`. The Free service can spin down when idle, so allow it to wake before checking the Vercel API. [Blueprint reference](https://render.com/docs/blueprint-spec) · [Free services](https://render.com/docs/free)
 2. Set these service environment variables in Render.
 
    | Variable | Value |
